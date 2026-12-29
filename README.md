@@ -129,12 +129,11 @@ PIV to recover a single request. A failed import after issuance can leave a
 certificate in OpenBao. Check before issuing again. Removing a certificate
 revokes it first and may leave a revoked copy if local deletion is cancelled.
 
-For SSH select SSH keys after refreshing a card with a P-256 certificate in 9a.
-Copy the public key into Kanidm's own SSH key settings. Compare the fingerprint
-with the SSH agent before saving. The optional portal is independent.
-This does not prove hardware origin, install an SSH agent, or change the VMs.
-Remove SSH authorization in Kanidm separately when retiring a key. Revoking
-mTLS leaves SSH active.
+For hardware-restricted SSH, enroll **P-256 in slot 9a with PIN Once** using your mTLS profile. Open **SSH keys → Request SSH certificate**. The card keeps the original private key and mTLS certificate. Windows saves the public SSH identity and short-lived OpenSSH certificate together. The trusted issuer independently checks the YubiKey attestation and the mTLS identity before asking OpenBao to sign.
+
+Start with the [issuer setup and pilot guide](ssh-issuer/README.md). Issuance is disabled until an administrator sets the HTTPS issuer and SSH CA public key. The issuer is a separate enrollment service. It handles no SSH traffic. Each SSH server must be configured to trust that CA and reject other login methods for restricted accounts.
+
+Legacy Kanidm export remains available on builds without an issuer. Registering a raw public key does not enforce hardware origin. Remove it separately when retiring a card. Revoking mTLS will not invalidate an already signed SSH credential.
 
 The desktop-only React frontend lives under ui/. Run scripts/build-desktop.ps1
 from PowerShell before Cargo tests or packaging. It publishes the Windows x64
@@ -153,4 +152,4 @@ For a key-only slot, check the issuer before using **Resume**. The app reuses th
 
 The Windows preview includes PIV enrollment and renewal, key-only recovery, public SSH export and a two-host agent test. Hardware and release acceptance remain pending. The tag workflow is defined under .github/workflows. Confirm a compatible runner on your forge before relying on it.
 
-Optional roadmap items include Office and internal code-signing pilots, PIV attestation, automated updates and a portal shortcut for public-key management. The native Kanidm profile remains the registration path. Each optional profile needs its own acceptance tests before rollout.
+Optional roadmap items include Office and internal code-signing pilots, additional attestation policies, automated updates and a portal shortcut for public-key management. The native Kanidm profile remains the registration path. Each optional profile needs its own acceptance tests before rollout.

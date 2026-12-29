@@ -26,6 +26,7 @@ for (const k of [
 globalThis.confirm = () => false;
 const calls = [];
 let attempts = 0;
+let configured = false;
 const cert = {
   thumbprint: "CC",
   subject: "CN=Pilot",
@@ -70,6 +71,16 @@ const replies = {
 window.__TAURI__ = {
   core: {
     invoke: async (name, body) => {
+      if (name === "ssh_certificate") {
+        return body.issue
+          ? {
+              enabled: true,
+              principal: "pilot",
+              expires: 2000000000,
+              path: "card-cert.pub",
+            }
+          : { enabled: configured };
+      }
       if (name === "test_ssh_access") {
         attempts++;
         if (
@@ -142,6 +153,20 @@ for (const [title, expected] of [
     await pause();
     assert.match(document.body.textContent, /One PIN covered/);
     assert.ok(document.body.textContent.includes("Kanidm"));
+    const enroll = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Request SSH certificate",
+    );
+    assert.ok(enroll && enroll.disabled);
+    configured = true;
+    [...document.querySelectorAll("button")].find(b=>b.textContent==="Check saved certificate").click();
+    await pause();
+    assert.ok(!enroll.disabled);
+    enroll.click();
+    await pause();
+    assert.match(document.body.textContent, /Verified SSH certificate/);
+    assert.match(document.body.textContent, /card-cert.pub/);
+    assert.ok(document.querySelector("input[name=user]").readOnly);
+    assert.doesNotMatch(document.body.textContent, /Copy SSH public key/);
     assert.doesNotMatch(document.body.textContent, /dashboard|portal/i);
   }
   if (title === "YubiKey") {

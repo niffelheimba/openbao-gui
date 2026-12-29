@@ -2469,6 +2469,7 @@ dependencies = [
  "pem",
  "rand 0.9.4",
  "reqwest 0.12.28",
+ "ring",
  "secrecy",
  "semver",
  "serde",
@@ -2485,6 +2486,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "winreg",
  "x509-parser",
 ]
 

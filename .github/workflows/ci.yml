@@ -8,6 +8,18 @@ permissions:
   contents: read
 
 jobs:
+  issuer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: ssh-issuer/go.mod
+          cache-dependency-path: ssh-issuer/go.sum
+      - working-directory: ssh-issuer
+        run: go test -race -mod=readonly ./...
+      - working-directory: ssh-issuer
+        run: go vet ./...
   test:
     runs-on: windows-latest
     steps:

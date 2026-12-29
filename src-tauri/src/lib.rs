@@ -5,6 +5,8 @@ mod error;
 mod redaction;
 #[cfg(windows)]
 mod ssh_probe;
+#[cfg(windows)]
+mod ssh_certificate;
 mod state;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -971,6 +973,7 @@ pub fn run() {
             remove_personal_certificate,
             list_yubikey_certificates,
             ssh_probe::test_ssh_access,
+            ssh_certificate::ssh_certificate,
             remove_yubikey_certificate,
             list_certificate_status,
             issue_yubikey_certificate,

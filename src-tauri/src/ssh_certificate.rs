@@ -1,0 +1,282 @@
+use crate::certificates::{list_yubikey_certificates, native_piv};
+use crate::error::{AppError, AppResult};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const CERT: &str = "ecdsa-sha2-nistp256-cert-v01@openssh.com";
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    endpoint: String,
+    ca: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    enabled: bool,
+    principal: Option<String>,
+    expires: Option<u64>,
+    path: Option<String>,
+}
+
+fn invalid() -> AppError {
+    AppError::Certificate("SSH certificate verification failed. Check the pinned CA, card, account and validity period.".into())
+}
+
+struct Reader<'a>(&'a [u8]);
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let (value, rest) = self.0.split_at_checked(n)?;
+        self.0 = rest;
+        Some(value)
+    }
+    fn number(&mut self) -> Option<u32> {
+        Some(u32::from_be_bytes(self.take(4)?.try_into().ok()?))
+    }
+    fn time(&mut self) -> Option<u64> {
+        Some(u64::from_be_bytes(self.take(8)?.try_into().ok()?))
+    }
+    fn field(&mut self) -> Option<&'a [u8]> {
+        let n = self.number()?;
+        self.take(n as usize)
+    }
+}
+fn decode(line: &str, kind: &str) -> Option<Vec<u8>> {
+    if line.len() > 16384 || line.trim().contains(['\r', '\n', '\0']) {
+        return None;
+    }
+    let mut fields = line.split_whitespace();
+    if fields.next()? != kind {
+        return None;
+    }
+    STANDARD.decode(fields.next()?).ok()
+}
+
+// Verify the wire signature over the exact bytes up through signature_key.
+fn verify(line: &str, key: &str, ca: &str, now: u64) -> Option<(String, u64)> {
+    let blob = decode(line, CERT)?;
+    let raw = decode(key, "ecdsa-sha2-nistp256")?;
+    let trusted = decode(ca, "ssh-ed25519")?;
+    let mut authority = Reader(&trusted);
+    if authority.field()? != b"ssh-ed25519" {
+        return None;
+    }
+    let ed = authority.field()?;
+    if !authority.0.is_empty() || ed.len() != 32 {
+        return None;
+    }
+    let mut input = Reader(&blob);
+    if input.field()? != CERT.as_bytes() {
+        return None;
+    }
+    input.field()?; // nonce
+    let mut identity = Reader(&raw);
+    if identity.field()? != b"ecdsa-sha2-nistp256"
+        || input.field()? != identity.field()?
+        || input.field()? != identity.field()?
+        || !identity.0.is_empty()
+    {
+        return None;
+    }
+    input.time()?; // serial
+    if input.number()? != 1 {
+        return None;
+    }
+    input.field()?; // key ID
+    let mut names = Reader(input.field()?);
+    let user = std::str::from_utf8(names.field()?).ok()?;
+    if !names.0.is_empty()
+        || user.is_empty()
+        || user == "root"
+        || user.starts_with('-')
+        || !user
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+    {
+        return None;
+    }
+    let start = input.time()?;
+    let end = input.time()?;
+    if now < start || now >= end || end.checked_sub(start)? > 3300 || !input.field()?.is_empty() {
+        return None;
+    }
+    let mut extensions = Reader(input.field()?);
+    if !extensions.0.is_empty()
+        && (extensions.field()? != b"permit-pty"
+            || !extensions.field()?.is_empty()
+            || !extensions.0.is_empty())
+    {
+        return None;
+    }
+    if !input.field()?.is_empty() || input.field()? != trusted {
+        return None;
+    }
+    let signed = &blob[..blob.len() - input.0.len()];
+    let mut sig = Reader(input.field()?);
+    if !input.0.is_empty() || sig.field()? != b"ssh-ed25519" {
+        return None;
+    }
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, ed)
+        .verify(signed, sig.field()?)
+        .ok()?;
+    if !sig.0.is_empty() {
+        return None;
+    }
+    Some((user.to_owned(), end))
+}
+
+fn settings() -> AppResult<Settings> {
+    use winreg::{
+        enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY},
+        RegKey,
+    };
+    let root = RegKey::predef(HKEY_LOCAL_MACHINE);
+    match root.open_subkey_with_flags(r"SOFTWARE\Northlake\PivIssuer", KEY_READ | KEY_WOW64_64KEY) {
+        Ok(policy) => Ok(Settings {
+            endpoint: policy.get_value("Endpoint").map_err(|_| invalid())?,
+            ca: policy.get_value("CA").map_err(|_| invalid())?,
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::from_str(include_str!("../resources/ssh-issuer.json"))
+                .map_err(|_| invalid())
+        }
+        Err(_) => Err(invalid()),
+    }
+}
+fn now() -> AppResult<u64> {
+    Ok(SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| AppError::Internal)?
+        .as_secs())
+}
+
+pub fn checked(line: &str, key: &str) -> AppResult<(String, u64)> {
+    verify(line, key, &settings()?.ca, now()?).ok_or_else(invalid)
+}
+
+pub fn installed() -> AppResult<std::path::PathBuf> {
+    let home = std::env::var_os("USERPROFILE").ok_or(AppError::Internal)?;
+    Ok(Path::new(&home).join(".ssh").join("northlake-9a-cert.pub"))
+}
+
+fn save(path: &Path, contents: &str) -> AppResult<()> {
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or(AppError::Internal)?)
+        .map_err(|_| AppError::Internal)?;
+    use std::io::Write;
+    writeln!(temp, "{}", contents.trim()).map_err(|_| AppError::Internal)?;
+    temp.persist(path).map_err(|_| {
+        AppError::Certificate("Cannot save public SSH files in your .ssh directory.".into())
+    })?;
+    Ok(())
+}
+
+fn enroll(key: String, issue: bool) -> AppResult<Status> {
+    let config = settings()?;
+    let mut status = Status {
+        enabled: false,
+        principal: None,
+        expires: None,
+        path: None,
+    };
+    if config.endpoint.is_empty() && config.ca.is_empty() && !issue {
+        return Ok(status);
+    }
+    let endpoint = url::Url::parse(&config.endpoint).map_err(|_| invalid())?;
+    if !endpoint.username().is_empty()
+        || endpoint.password().is_some()
+        || endpoint.query().is_some()
+        || endpoint.fragment().is_some()
+        || endpoint.scheme() != "https"
+        || endpoint.path() != "/v1/enroll"
+        || decode(&config.ca, "ssh-ed25519").is_none()
+    {
+        return Err(invalid());
+    }
+    status.enabled = true;
+    let dest = installed()?;
+    let line = if issue {
+        let card = list_yubikey_certificates()?;
+        if !card
+            .iter()
+            .any(|c| c.slot == "9a" && c.ssh_public_key.as_ref() == Some(&key))
+        {
+            return Err(invalid());
+        }
+        let dir = tempfile::tempdir().map_err(|_| AppError::Internal)?;
+        let out = dir.path().join("signed.pub");
+        native_piv(&[
+            "ssh",
+            "9a",
+            &config.endpoint,
+            out.to_str().ok_or(AppError::Internal)?,
+        ])?;
+        std::fs::read_to_string(out).map_err(|_| invalid())?
+    } else {
+        match std::fs::read_to_string(&dest) {
+            Ok(line) => line,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(status),
+            Err(_) => return Err(invalid()),
+        }
+    };
+    let (user, end) = checked(&line, &key)?;
+    if issue {
+        std::fs::create_dir_all(dest.parent().ok_or(AppError::Internal)?)
+            .map_err(|_| AppError::Internal)?;
+        save(&dest.with_file_name("northlake-9a.pub"), &key)?;
+        let encoded = line.split_whitespace().nth(1).ok_or_else(invalid)?;
+        save(&dest, &format!("{CERT} {encoded}"))?;
+    }
+    status.principal = Some(user);
+    status.expires = Some(end);
+    status.path = Some(dest.display().to_string());
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn ssh_certificate(key: String, issue: bool) -> AppResult<Status> {
+    let _guard = crate::CARD_WRITE.try_lock().map_err(|_| {
+        AppError::Certificate("Card busy. Retry after the current operation.".into())
+    })?;
+    tokio::task::spawn_blocking(move || enroll(key, issue))
+        .await
+        .map_err(|_| AppError::Internal)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_go_issuer_fixture() {
+        let [line, key, ca]: [String; 3] =
+            serde_json::from_str(include_str!("../../ssh-issuer/public-test-vector.json")).unwrap();
+        let blob = decode(&line, CERT).unwrap();
+        let mut reader = Reader(&blob);
+        for _ in 0..4 {
+            reader.field().unwrap();
+        }
+        reader.time().unwrap();
+        reader.number().unwrap();
+        reader.field().unwrap();
+        reader.field().unwrap();
+        let start = reader.time().unwrap();
+        let end = reader.time().unwrap();
+        assert_eq!(verify(&line, &key, &ca, start), Some(("pilot".into(), end)));
+        assert!(verify(&line, &key, &ca, start - 1).is_none());
+        assert!(verify(&line, &key, &ca, end).is_none());
+        assert!(verify(&line, &key, &key, start).is_none());
+        assert!(verify(&line, &ca, &ca, start).is_none());
+        let mut modified = blob;
+        modified[60] ^= 1;
+        let forged = format!("{CERT} {}", STANDARD.encode(&modified));
+        assert!(verify(&forged, &key, &ca, start).is_none());
+        for length in 0..modified.len() {
+            let short = format!("{CERT} {}", STANDARD.encode(&modified[..length]));
+            assert!(verify(&short, &key, &ca, start).is_none());
+        }
+    }
+}

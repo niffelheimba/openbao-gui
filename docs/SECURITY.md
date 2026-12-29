@@ -39,3 +39,9 @@ private keys, full CSRs, or identity claims in reports.
 The native helper prompts on the user's desktop. Protect the workstation and treat unexpected prompts as reasons to cancel. The CLI is limited to inventory and requires an absolute installation path. Certificate command failures report operation and exit code. Avoid collecting process dumps, raw command output, PINs, CSRs or session data in support tickets.
 
 Enrollment checks the expected certificate thumbprint and key presence before CSR generation and again before import. The helper checks the certificate public key against the live slot before writing. Inventory and import are separate operations. Keep a single card connected throughout and avoid concurrent writes. A key-only slot has no certificate fingerprint to identify its prior owner. See [recovery steps](OPERATIONS.md).
+
+## PIV-backed OpenSSH issuance
+
+The [issuer trust model](../ssh-issuer/README.md) is mandatory for certificate-only administrative access. The issuer terminates mutual TLS itself. It authorizes a single email SAN and derives the requested key from the verified, attested client identity. Users must have no alternate path to the OpenBao SSH signer. The SSH CA is separate from the HTTPS server CA, client PKI and Yubico factory roots. Authenticate the public SSH CA out of band on both the workstation and hosts.
+
+The signed credential is public. File theft alone cannot produce a signature. Card removal, locking the agent, principal removal and expiry have different effects. A compromised client with an unlocked agent may use the key, including for other services that accept the same mTLS identity. A short signing TTL limits new logins with that certificate. Existing connections are independent of renewal. The service makes no live account-status or revocation lookup. Deny renewal at the issuer and revoke separately for emergency response.

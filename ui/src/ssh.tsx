@@ -5,8 +5,48 @@ import { KeyRound, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import "./ssh.css";
 
+type Enrollment = {
+  enabled: boolean;
+  principal: string | null;
+  expires: number | null;
+  path: string | null;
+};
+
 export function SSHAccess({ value }: { value: string }) {
   const [message, setMessage] = useState("");
+  const [record, setRecord] = useState<Enrollment | null>(null);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function request(issue: boolean) {
+    setPending(true);
+    setNotice(
+      issue
+        ? "Checking card proof and mTLS identity. Approve the Windows prompt if requested."
+        : "Checking saved certificate…",
+    );
+    try {
+      const reply: Enrollment = await window.__TAURI__.core.invoke(
+        "ssh_certificate",
+        { key: value, issue },
+      );
+      setRecord(reply);
+      setNotice(
+        reply.enabled
+          ? reply.path
+            ? "Verified SSH certificate"
+            : "Ready to enroll"
+          : "SSH issuer not configured for this build.",
+      );
+    } catch (error) {
+      setRecord(null);
+      setNotice(String(error));
+    } finally {
+      setPending(false);
+    }
+  }
+  React.useEffect(() => {
+    request(false);
+  }, [value]);
   const [fingerprint, setFingerprint] = useState("");
   React.useEffect(() => {
     const bytes = Uint8Array.from(atob(value.split(" ")[1]), (c) =>
@@ -38,26 +78,78 @@ export function SSHAccess({ value }: { value: string }) {
       <h2 className="flex items-center gap-2">
         <KeyRound size={18} /> SSH access · Slot 9a
       </h2>
-      <p className="text-sm text-muted-foreground">
-        In Kanidm, add a public SSH key with a unique label. Confirm that this
-        fingerprint matches your SSH agent. Remove the key in Kanidm separately
-        when revoking mTLS.
-      </p>
-      <code className="block my-3 break-all select-all text-xs">{value}</code>
+      <section className="my-4 space-y-2 rounded-lg border p-4">
+        <h3 className="font-semibold">SSH user certificate</h3>
+        <p className="text-sm text-muted-foreground">
+          Your mTLS certificate stays on the card. The issuer checks the origin
+          and PIN policy of its key before signing a temporary SSH certificate.
+        </p>
+        <p role="status">{notice}</p>
+        {record?.expires && (
+          <div className="space-y-1">
+            <p>
+              {record.principal} · Expires{" "}
+              {new Date(record.expires * 1000).toLocaleString()}
+            </p>
+            <code className="block break-all text-xs select-all">
+              {record.path}
+            </code>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={pending || !fingerprint || record?.enabled === false}
+            onClick={() => request(true)}
+          >
+            {record?.path ? "Renew SSH certificate" : "Request SSH certificate"}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={pending}
+            onClick={() => request(false)}
+          >
+            Check saved certificate
+          </Button>
+        </div>
+      </section>
       <p className="break-all font-mono text-xs">{fingerprint}</p>
-      <Button disabled={!fingerprint} onClick={copy}>
-        <Copy size={16} />
-        Copy SSH public key
-      </Button>
-      <p aria-live="polite">{message}</p>
-      <AgentTest publicKey={value} />
+      {record?.enabled === false && (
+        <>
+          <p className="text-sm text-muted-foreground">
+            In Kanidm, add a public SSH key with a unique label. Confirm that
+            this fingerprint matches your SSH agent. Remove the key in Kanidm
+            separately when revoking mTLS.
+          </p>
+          <code className="block my-3 break-all select-all text-xs">
+            {value}
+          </code>
+          <Button disabled={!fingerprint} onClick={copy}>
+            <Copy size={16} />
+            Copy SSH public key
+          </Button>
+          <p aria-live="polite">{message}</p>
+        </>
+      )}
+      {record && (!record.enabled || record.path) && (
+        <AgentTest
+          key={record.path || value}
+          publicKey={value}
+          principal={record.principal}
+        />
+      )}
     </article>
   );
 }
 
 type Result = { host: string; authenticated: boolean; detail: string };
 
-function AgentTest({ publicKey }: { publicKey: string }) {
+function AgentTest({
+  publicKey,
+  principal,
+}: {
+  publicKey: string;
+  principal: string | null;
+}) {
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Result[]>([]);
   const [notice, setNotice] = useState("");
@@ -91,7 +183,7 @@ function AgentTest({ publicKey }: { publicKey: string }) {
     try {
       const rows: Result[] = await window.__TAURI__.core.invoke(
         "test_ssh_access",
-        { user, hosts, key: publicKey },
+        { user, hosts, key: publicKey, certificate: !!principal },
       );
       setResults(rows);
       setNotice(
@@ -111,7 +203,9 @@ function AgentTest({ publicKey }: { publicKey: string }) {
       onChange={reset}
       className="mt-6 space-y-3 border-t pt-4"
     >
-      <h2 className="font-semibold">Test SSH access</h2>
+      <h2 className="font-semibold">
+        {principal ? "Test certificate-only SSH" : "Test SSH access"}
+      </h2>
       <p className="text-sm text-muted-foreground">
         Use two trusted hosts already in Windows OpenSSH known_hosts. Direct
         port 22 only. Ignores SSH config, file keys and passwords. Each
@@ -119,11 +213,13 @@ function AgentTest({ publicKey }: { publicKey: string }) {
       </p>
       <fieldset className="grid gap-3" disabled={busy}>
         <label>
-          SSH username
+          {principal ? "Certificate principal" : "SSH username"}
           <Input
             required
             maxLength={64}
             name="user"
+            defaultValue={principal || ""}
+            readOnly={!!principal}
             placeholder="Your Kanidm Unix account"
           />
         </label>

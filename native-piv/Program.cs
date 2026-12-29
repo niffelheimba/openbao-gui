@@ -63,6 +63,20 @@ internal static class Program
             if (slot is not (0x9a or 0x9c or 0x9d or 0x9e)) return 1;
             switch (args[0])
             {
+                case "ssh":
+                    if (slot != 0x9a || args.Length != 4) return 1;
+                    using (var statement = session.CreateAttestationStatement(slot))
+                    using (var deviceCert = session.GetAttestationCertificate())
+                    using (var leaf = session.GetCertificate(slot))
+                    {
+                        if (!statement.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(leaf.PublicKey.ExportSubjectPublicKeyInfo())) return 6;
+                        var evidence = System.Text.Json.JsonSerializer.Serialize(new {
+                            Statement = statement.RawData, Device = deviceCert.RawData
+                        });
+                        // Release the PC/SC session before Schannel uses the card.
+                        session.Dispose();
+                        return SshEnrollment.Request(leaf, evidence, args[2], args[3]);
+                    }
                 case "csr":
                     var metadata = session.Connection.SendCommand(new GetMetadataCommand(slot));
                     var present = (ushort)metadata.StatusWord == 0x9000;

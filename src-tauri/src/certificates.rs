@@ -318,7 +318,7 @@ pub fn delete_yubikey_certificate(request: &YubiKeyRequest, serial: &str) -> App
 }
 
 #[cfg(windows)]
-fn native_piv(args: &[&str]) -> AppResult<()> {
+pub(crate) fn native_piv(args: &[&str]) -> AppResult<()> {
     use std::os::windows::process::CommandExt;
     let path = std::env::current_exe()
         .map_err(|_| AppError::Internal)?
@@ -347,6 +347,9 @@ fn piv_error(code: Option<i32>) -> &'static str {
         Some(5) => "Cannot establish slot state. Check PIV metadata support and card firmware.",
         Some(6) => "Slot contents changed or key mismatch. Refresh before continuing.",
         Some(7) => "Certificate storage could not be verified. Refresh inventory before retrying.",
+        Some(30) => "Windows cannot access the card certificate. Check Current User > Personal and the smart-card driver.",
+        Some(31) => "The issuer rejected the mTLS identity or card attestation. Check the enrollment policy.",
+        Some(32) => "The issuer or SSH signer is unavailable. Check HTTPS trust, PIN approval and the signing role.",
         Some(8) => "Another PIV operation is active. Finish it before continuing.",
         Some(9) => "Multiple YubiKeys detected. Leave only the intended card connected.",
         Some(10) => "PIV PIN blocked. Stop entering PINs. Use your recovery PUK through YubiKey Manager. Do not reset the card.",

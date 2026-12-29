@@ -104,7 +104,7 @@ fn client(path: &Path) -> Command {
     cmd
 }
 
-fn options() -> Vec<&'static str> {
+fn options(certificate: bool) -> Vec<&'static str> {
     vec![
         "-F",
         "none",
@@ -123,13 +123,24 @@ fn options() -> Vec<&'static str> {
         "-oControlMaster=no",
         "-oConnectTimeout=10",
         "-oConnectionAttempts=1",
-        "-oPubkeyAcceptedAlgorithms=ecdsa-sha2-nistp256",
+        if certificate {
+            "-oPubkeyAcceptedAlgorithms=ecdsa-sha2-nistp256-cert-v01@openssh.com"
+        } else {
+            "-oPubkeyAcceptedAlgorithms=ecdsa-sha2-nistp256"
+        },
     ]
 }
 
-fn probe(ssh: &Path, public: &Path, log: &Path, user: &str, host: &str) -> AppResult<Probe> {
+fn probe(
+    ssh: &Path,
+    public: &Path,
+    log: &Path,
+    user: &str,
+    host: &str,
+    certificate: bool,
+) -> AppResult<Probe> {
     let mut child = client(ssh)
-        .args(options())
+        .args(options(certificate))
         .arg("-i")
         .arg(public)
         .arg("-E")
@@ -167,7 +178,7 @@ fn probe(ssh: &Path, public: &Path, log: &Path, user: &str, host: &str) -> AppRe
     })
 }
 
-fn run(user: String, hosts: Vec<String>, key: String) -> AppResult<Vec<Probe>> {
+fn run(user: String, hosts: Vec<String>, key: String, certificate: bool) -> AppResult<Vec<Probe>> {
     validate(&user, &hosts)?;
     if RUNNING.swap(true, Ordering::AcqRel) {
         return Err(invalid("An SSH test is already running."));
@@ -185,7 +196,16 @@ fn run(user: String, hosts: Vec<String>, key: String) -> AppResult<Vec<Probe>> {
         .join("OpenSSH");
     let directory = tempfile::tempdir().map_err(|_| AppError::Internal)?;
     let path = directory.path();
-    let public = path.join("card.pub");
+    let public = path.join("card");
+    if certificate {
+        let line = std::fs::read_to_string(crate::ssh_certificate::installed()?)
+            .map_err(|_| invalid("Request your SSH certificate first."))?;
+        let (principal, _) = crate::ssh_certificate::checked(&line, value)?;
+        if principal != user {
+            return Err(invalid("Use the login name from your SSH certificate."));
+        }
+        std::fs::write(path.join("card-cert.pub"), line).map_err(|_| AppError::Internal)?;
+    }
     let list = path.join("agent.txt");
     std::fs::write(&public, format!("{value}\n")).map_err(|_| AppError::Internal)?;
     let output = std::fs::File::create(&list).map_err(|_| AppError::Internal)?;
@@ -224,6 +244,7 @@ fn run(user: String, hosts: Vec<String>, key: String) -> AppResult<Vec<Probe>> {
             &path.join(format!("host-{n}.log")),
             &user,
             host,
+            certificate,
         )?;
         let ok = result.authenticated;
         results.push(result);
@@ -239,8 +260,9 @@ pub async fn test_ssh_access(
     user: String,
     hosts: Vec<String>,
     key: String,
+    certificate: Option<bool>,
 ) -> AppResult<Vec<Probe>> {
-    tokio::task::spawn_blocking(move || run(user, hosts, key))
+    tokio::task::spawn_blocking(move || run(user, hosts, key, certificate.unwrap_or(false)))
         .await
         .map_err(|_| AppError::Internal)?
 }
@@ -288,7 +310,8 @@ mod tests {
             "-oIdentitiesOnly=yes",
             "-oPreferredAuthentications=publickey",
         ] {
-            assert!(options().contains(&flag));
+            assert!(options(false).contains(&flag));
+            assert!(options(true).contains(&flag));
         }
     }
     #[test]
