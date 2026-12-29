@@ -153,3 +153,7 @@ For a key-only slot, check the issuer before using **Resume**. The app reuses th
 The Windows preview includes PIV enrollment and renewal, key-only recovery, public SSH export and a two-host agent test. Hardware and release acceptance remain pending. The tag workflow is defined under .github/workflows. Confirm a compatible runner on your forge before relying on it.
 
 Optional roadmap items include Office and internal code-signing pilots, additional attestation policies, automated updates and a portal shortcut for public-key management. The native Kanidm profile remains the registration path. Each optional profile needs its own acceptance tests before rollout.
+
+### Issue and renew from Windows OpenSSH
+
+The SSH issuer checks live Kanidm group membership for every new certificate. The [Windows on-demand setup](ssh-issuer/RENEWAL.md) shows how to opt in once for trusted hosts. The helper runs without displaying the desktop. It reuses a verified certificate until the final five minutes of its 45-minute lifetime. Automatic enrollment never stores a PIN, and Windows or your agent may ask separately. This applies to the Windows OpenSSH client used by Codex, terminals and compatible editors.

@@ -26,14 +26,15 @@ import (
 type config struct {
 	Listen, ServerCertificate, ServerKey, ClientCA, PIVRoots, PIVIntermediates string
 	SignURL, BaoCA, TokenFile, SSHCA                                           string
-	Users                                                                      map[string]string
+	Kanidm                                                                     directoryConfig
 }
 type evidence struct{ Statement, Device []byte }
 type issuer struct {
 	roots, intermediates *x509.CertPool
-	users                map[string]string
-	ca                   ssh.PublicKey
-	sign                 func(context.Context, string, ssh.PublicKey) (string, error)
+
+	resolve func(context.Context, string) (string, error)
+	ca      ssh.PublicKey
+	sign    func(context.Context, string, ssh.PublicKey) (string, error)
 }
 
 var denied = errors.New("enrollment rejected")
@@ -41,10 +42,6 @@ var login = regexp.MustCompile("^[a-z_][a-z0-9_-]{0,62}$")
 
 func (i issuer) authorize(client *x509.Certificate, proof evidence) (string, ssh.PublicKey, error) {
 	if len(client.EmailAddresses) != 1 || client.IsCA || !clientAuth(client) {
-		return "", nil, denied
-	}
-	user := i.users[client.EmailAddresses[0]]
-	if !login.MatchString(user) || user == "root" {
 		return "", nil, denied
 	}
 	device, err := x509.ParseCertificate(proof.Device)
@@ -79,7 +76,7 @@ func (i issuer) authorize(client *x509.Certificate, proof evidence) (string, ssh
 		return "", nil, denied
 	}
 	key, err := ssh.NewPublicKey(ec)
-	return user, key, err
+	return client.EmailAddresses[0], key, err
 }
 
 func clientAuth(cert *x509.Certificate) bool {
@@ -121,9 +118,14 @@ func (i issuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid proof", 400)
 		return
 	}
-	user, key, err := i.authorize(r.TLS.VerifiedChains[0][0], proof)
+	email, key, err := i.authorize(r.TLS.VerifiedChains[0][0], proof)
 	if err != nil {
 		http.Error(w, "identity or PIV proof rejected", 403)
+		return
+	}
+	user, err := i.resolve(r.Context(), email)
+	if err != nil || !login.MatchString(user) || user == "root" {
+		http.Error(w, "SSH access denied by directory", 403)
 		return
 	}
 	signed, err := i.sign(r.Context(), user, key)
@@ -200,7 +202,7 @@ func main() {
 		log.Fatal("usage: piv-issuer config.json")
 	}
 	var cfg config
-	if json.Unmarshal(read(os.Args[1]), &cfg) != nil || cfg.Listen == "" || len(cfg.Users) == 0 {
+	if json.Unmarshal(read(os.Args[1]), &cfg) != nil || cfg.Listen == "" {
 		log.Fatal("invalid configuration")
 	}
 	endpoint, err := url.Parse(cfg.SignURL)
@@ -212,7 +214,7 @@ func main() {
 		log.Fatal("require an Ed25519 SSH CA")
 	}
 	client := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool(cfg.BaoCA), MinVersion: tls.VersionTLS12}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	app := issuer{roots: pool(cfg.PIVRoots), users: cfg.Users, ca: ca, sign: signer(cfg, client)}
+	app := issuer{roots: pool(cfg.PIVRoots), resolve: cfg.Kanidm.lookup(), ca: ca, sign: signer(cfg, client)}
 	if cfg.PIVIntermediates != "" {
 		app.intermediates = pool(cfg.PIVIntermediates)
 	}

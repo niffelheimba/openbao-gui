@@ -174,7 +174,7 @@ fn save(path: &Path, contents: &str) -> AppResult<()> {
     Ok(())
 }
 
-fn enroll(key: String, issue: bool) -> AppResult<Status> {
+fn enroll(mut key: String, issue: bool, automatic: Option<&str>) -> AppResult<Status> {
     let config = settings()?;
     let mut status = Status {
         enabled: false,
@@ -198,8 +198,25 @@ fn enroll(key: String, issue: bool) -> AppResult<Status> {
     }
     status.enabled = true;
     let dest = installed()?;
+    let _lock = if issue {
+        Some(lock_destination(&dest)?)
+    } else {
+        None
+    };
+    if let Some(principal) = automatic {
+        if fresh_for(&dest, &config.ca, principal, now()?) {
+            return Ok(status);
+        }
+    }
     let line = if issue {
         let card = list_yubikey_certificates()?;
+        if automatic.is_some() {
+            key = card
+                .iter()
+                .find(|c| c.slot == "9a")
+                .and_then(|c| c.ssh_public_key.clone())
+                .ok_or_else(invalid)?;
+        }
         if !card
             .iter()
             .any(|c| c.slot == "9a" && c.ssh_public_key.as_ref() == Some(&key))
@@ -209,7 +226,11 @@ fn enroll(key: String, issue: bool) -> AppResult<Status> {
         let dir = tempfile::tempdir().map_err(|_| AppError::Internal)?;
         let out = dir.path().join("signed.pub");
         native_piv(&[
-            "ssh",
+            if automatic.is_some() {
+                "ssh-ensure"
+            } else {
+                "ssh"
+            },
             "9a",
             &config.endpoint,
             out.to_str().ok_or(AppError::Internal)?,
@@ -223,6 +244,9 @@ fn enroll(key: String, issue: bool) -> AppResult<Status> {
         }
     };
     let (user, end) = checked(&line, &key)?;
+    if automatic.is_some_and(|expected| expected != user) {
+        return Err(invalid());
+    }
     if issue {
         std::fs::create_dir_all(dest.parent().ok_or(AppError::Internal)?)
             .map_err(|_| AppError::Internal)?;
@@ -236,12 +260,65 @@ fn enroll(key: String, issue: bool) -> AppResult<Status> {
     Ok(status)
 }
 
+// Serialize concurrent ssh.exe processes. A crashed process releases the Windows file handle.
+fn lock_destination(dest: &Path) -> AppResult<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = dest.parent().ok_or(AppError::Internal)?;
+    std::fs::create_dir_all(dir).map_err(|_| AppError::Internal)?;
+    let start = std::time::Instant::now();
+    loop {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(dir.join("northlake-9a.lock"))
+        {
+            Ok(file) => return Ok(file),
+            Err(e) if e.raw_os_error() == Some(32) && start.elapsed().as_secs() < 100 => {
+                std::thread::sleep(std::time::Duration::from_millis(200))
+            }
+            Err(_) => return Err(invalid()),
+        }
+    }
+}
+
+fn fresh_for(dest: &Path, ca: &str, user: &str, current: u64) -> bool {
+    let public = dest.with_file_name("northlake-9a.pub");
+    let Ok(key) = std::fs::read_to_string(public) else {
+        return false;
+    };
+    let Ok(line) = std::fs::read_to_string(dest) else {
+        return false;
+    };
+    verify(&line, &key, ca, current)
+        .is_some_and(|(name, end)| name == user && end.saturating_sub(current) > 300)
+}
+
+// Windows OpenSSH Match exec hook. No host strings, shell input or PINs are passed here.
+pub fn ensure_ssh(user: &str) -> i32 {
+    if user.is_empty()
+        || user.len() > 63
+        || user == "root"
+        || !user
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return 2;
+    }
+    match enroll(String::new(), true, Some(user)) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
 #[tauri::command]
 pub async fn ssh_certificate(key: String, issue: bool) -> AppResult<Status> {
     let _guard = crate::CARD_WRITE.try_lock().map_err(|_| {
         AppError::Certificate("Card busy. Retry after the current operation.".into())
     })?;
-    tokio::task::spawn_blocking(move || enroll(key, issue))
+    tokio::task::spawn_blocking(move || enroll(key, issue, None))
         .await
         .map_err(|_| AppError::Internal)?
 }
@@ -266,6 +343,16 @@ mod tests {
         let start = reader.time().unwrap();
         let end = reader.time().unwrap();
         assert_eq!(verify(&line, &key, &ca, start), Some(("pilot".into(), end)));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cert.pub");
+        assert!(!fresh_for(&path, &ca, "pilot", start));
+        save(&path, &line).unwrap();
+        save(&path.with_file_name("northlake-9a.pub"), &key).unwrap();
+        assert!(fresh_for(&path, &ca, "pilot", end - 301));
+        assert!(!fresh_for(&path, &ca, "other", start));
+        assert!(!fresh_for(&path, &ca, "pilot", end - 300));
+        assert!(!fresh_for(&path, &ca, "pilot", end));
+        assert!(!fresh_for(&path, &key, "pilot", start));
         assert!(verify(&line, &key, &ca, start - 1).is_none());
         assert!(verify(&line, &key, &ca, end).is_none());
         assert!(verify(&line, &key, &key, start).is_none());

@@ -6,7 +6,7 @@ The Windows helper keeps the single X.509 client certificate in slot 9a. SSH reu
 
 - Use a genuine YubiKey with its original F9 attestation key, metadata support and PIV enabled. During mTLS enrollment choose slot 9a, ECC P-256 and **PIN Once**. Touch policy is displayed at key creation. Never touch means an unlocked agent can sign silently. Always touch will still ask for each signature. Imported keys, missing attestation, other slots and other PIN policies fail. Do not overwrite an existing key to change policy.
 - First issue an mTLS leaf with explicit client-auth EKU and exactly one verified email SAN. Windows must expose that leaf with its private key via Current User → Personal. Check certificate propagation and the smart-card minidriver if unavailable. No private key import is needed.
-- Use a dedicated client issuing CA with enforced, immutable identity mapping. Never trust a PKI profile that lets users choose another user's email. The issuer maps email SAN to Unix principal from the operator-controlled Users table. This is a central account authorization table, not a per-host device list or live Kanidm group lookup. Only add intended SSH admins. Remove the mapping and restart to deny new issuance. The issuer does not fetch a CRL or check Kanidm account status.
+- Require a dedicated client CA with immutable, verified email SANs. Never allow the requester to set another identity. Group membership, Unix names, primary addresses and account lifecycle must be controlled by trusted administrators.
 - Use a **dedicated Ed25519 SSH user CA**. No desktop or user policy may call the signing role directly. Anyone able to sign arbitrary keys under this CA can bypass hardware controls. Never enable another user-accessible signing role on the same CA.
 - The issuer verifies a client-authenticated TLS handshake and matches the TLS public key against the PIV statement, validates the F9 factory chain against supplied Yubico PIV roots, and checks the signed slot, policy and curve. It derives the signer request from the verified certificate. The client cannot select a principal or provide an independent SSH key. The statement is static evidence of origin. TLS proves fresh access to the same private key. This does not attest a new PIN entry for each SSH operation.
 
@@ -36,13 +36,20 @@ Build from this directory with go test ./... and go build -mod=readonly -o piv-i
   "SignURL": "https://bao.example.test/v1/ssh-piv/sign/desktop",
   "BaoCA": "/etc/piv-issuer/bao-https-ca.pem",
   "TokenFile": "/run/piv-issuer/token",
-  "Users": {"pilot@example.test":"pilot"}
+  "Kanidm": {
+    "URL": "https://idm.example.test",
+    "CA": "/etc/piv-issuer/kanidm-ca.pem",
+    "TokenFile": "/run/piv-issuer/kanidm-readonly",
+    "GroupUUID": "11111111-1111-4111-8111-111111111111"
+  }
 }
 ```
 
 Omit PIVIntermediates only for a device directly signed by the configured factory root. The public CA file is one OpenSSH ssh-ed25519 line. Keep deployment files and tokens outside this checkout.
 
 ## Windows pilot
+
+Use [Kanidm group enforcement and automatic renewal](RENEWAL.md) for the service permissions, one-time setup, verification and rollback. Use the managed Windows hook instead of the static client block below when enrolling on demand.
 
 The preview ships with issuance off. On Windows, use elevated 64-bit PowerShell once with the verified **public** CA and your real HTTPS endpoint. The desktop never needs the service credential.
 
@@ -98,7 +105,7 @@ Check sshd -t and inspect sshd -T -C user=pilot,host=pilot1.example.test,addr=19
 
 Use the desktop two-host check on two trusted known_hosts entries. Certificate mode offers only the certificate algorithm and matching agent identity. Test from a fresh agent session, count PINs separately from touches, remove the card and try a fresh connection. Expect authentication failure without the card. Enrollment mTLS and the SSH agent can prompt separately. One PIN per agent session requires a hardware pilot. No service is contacted for certificate verification on each SSH login.
 
-Removing the user mapping stops renewal after issuer restart. Revoke mTLS through the PKI separately. Already signed credentials can work through expiry unless blocked via OpenSSH revocation. Close active sessions separately. Keep the CA private key in OpenBao. Rotate the agent token and restrict issuer network access. During an issuer outage valid certificates still work. A lost card requires revocation and enrollment of a replacement key.
+Removing membership stops new certificates once the directory replica reflects the change. Revoke mTLS through the PKI separately. Already signed credentials can work through expiry unless blocked via OpenSSH revocation. Close active sessions separately. Keep the CA private key in OpenBao. Rotate the agent token and restrict issuer network access. During an issuer outage valid certificates still work. A lost card requires revocation and enrollment of a replacement key.
 
 ## Test boundaries
 

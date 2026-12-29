@@ -1,0 +1,40 @@
+# Kanidm and Windows on-demand SSH
+
+## Issuer upgrade
+
+Replace the old Users mapping with the [Kanidm section of the configuration](README.md). A read-only API token, group UUID and CA bundle are required. The earlier static mapping cannot authorize enrollment. Use a dedicated Kanidm administrator-managed group for SSH. Protect membership, login names and verified primary mail from self-service changes. Prevent Unix name collisions with other privileged accounts. Use an issuing CA whose PKI role enforces the email SAN.
+
+The issuer reads the separate Kanidm bearer token file on every issuance. Use the raw token without a Bearer prefix. Keep this credential on the issuer with service-only file permissions. Never use an OpenBao token or a portal administrator token here. Changing the file requires no restart. Restart after changing configuration or CA files. No SSH or Kanidm private data belongs in the desktop package.
+
+Use a trusted TLS origin with no redirect or path. The issuer needs two read-only API calls, after card and mTLS checks pass:
+
+- GET /v1/person must expose all relevant people including name, uuid, spn, gidnumber, mail and any account_valid_from and account_expire values. The email SAN must match one unique primary mail entry. Duplicate addresses, secondary aliases, non-Unix accounts, invalid dates and root are denied. Verify access-control visibility because the service cannot distinguish a hidden optional expiry from one that was never set. The query is capped at 4 MiB.
+- GET /v1/group/{GroupUUID} must return the pinned lower-case UUID and member or dynmember entries matching the Unix account by exact UUID or full SPN. Use direct membership for the pilot. The name sent to OpenBao comes from the matching Unix account. A bare group name or SSH public key uploaded through Kanidm grants no certificate access.
+
+Verify the actual API responses using the intended service identity before rollout. No cached membership or static fallback is used. Removing someone stops new issuance after directory replication. Certificates already issued can authenticate new connections until expiry. Existing SSH connections can last longer. For immediate offboarding, terminate sessions and use host-side revocation too.
+
+## Windows setup
+
+1. Install the current Windows preview and enable the Windows smart-card driver, ykman and a PIV-capable SSH agent. Verify that ssh-add -L lists your slot 9a key. Use PIN Once on the hardware. Confirm the mTLS identity and server CA first. The signing service, OpenBao role and host CA trust must already be in place as described in [the setup guide](README.md).
+2. After setting Endpoint and CA as shown there, explicitly allow automatic enrollment in elevated 64-bit PowerShell. This authorizes sharing device attestation, including serial information, with that exact machine-approved HTTPS endpoint. Do not point it at a proxy that terminates mTLS.
+
+~~~powershell
+$policyPath = 'HKLM:\SOFTWARE\Northlake\PivIssuer'
+New-ItemProperty -Path $policyPath -Name AutoRenew -PropertyType DWord -Value 1 -Force
+~~~
+
+3. In normal PowerShell as the intended Windows user, run the included script once. Use the real account and two SSH host aliases. Run only after verifying the local script. Substitute the actual executable path with -Client if the default folder differs. Use -WhatIf first to preview the edit. It prepends a managed block to the current user's SSH config and saves the earlier file. Choose specific hosts first and keep console recovery access.
+
+~~~powershell
+.\Enable-PivSsh.ps1 -Principal pilot -Hosts 'pilot1.example.test','pilot2.example.test'
+ssh pilot1.example.test
+ssh pilot2.example.test
+~~~
+
+OpenSSH evaluates a Match exec hook only for the selected destinations and user. The app handles --ensure-ssh before initializing the GUI. It checks the principal, CA signature, public key and expiry. With more than five minutes left, it reuses the public files. Otherwise it serializes requests, checks the card and calls the issuer for a fresh 45-minute certificate. The native helper skips the manual confirmation only for the exact approved endpoint and enabled machine policy. The login is denied on renewal failure by the managed SSH block. The servers must still enforce certificate-only access. The client configuration is a convenience and users can override it.
+
+OpenSSH may evaluate Match exec even when displaying configuration with ssh -G. The hook uses only a fixed executable and static login name. No remote shell input is passed to it. Windows PIN prompts and physical touches remain possible. Windows mTLS and the agent may use separate PIN sessions. Do not set PIN Never or store the PIN in a script. When using Codex Remote, the prompt remains on the PC. A process with access to the unlocked card may request signatures in your session.
+
+VS Code and Codex must use Windows OpenSSH with this config. Other SSH stacks, WSL and -F none can bypass the hook. The desktop two-host diagnostic intentionally ignores the user config. Verify actual renewal with ssh.exe against two known hosts. Recheck after 40 minutes. Remove the pilot from the group and confirm a new request is refused. Avoid conflicting IdentityFile, CertificateFile and Match directives. Count enrollment and agent PIN requests separately.
+
+Remove the managed block with .\Enable-PivSsh.ps1 -Remove as the original Windows user. To disable silent issuance set AutoRenew to 0 as administrator. This does not revoke already valid credentials. Run scripts/test-ssh-hook.ps1 from the repository for a synthetic Windows OpenSSH configuration test. It performs no login.

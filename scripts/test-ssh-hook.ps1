@@ -1,0 +1,41 @@
+# Offline regression check. Mock the registry, home and executable. Never connect.
+$ErrorActionPreference='Stop'
+$root=New-Item -Type Directory -Path (Join-Path $PSScriptRoot "../target/SSH test $([guid]::NewGuid())") -Force
+try {
+    $source=Get-Content "$PSScriptRoot/Enable-PivSsh.ps1" -Raw
+    $source=$source.Replace("[Environment]::GetFolderPath('UserProfile')",'$root.FullName')
+    if ($source -match 'GetFolderPath|\$env:USERPROFILE') {throw 'Refusing to test on the live profile'}
+    $install=[scriptblock]::Create($source)
+    function Get-ItemProperty { param($LiteralPath) return @{AutoRenew=1;Endpoint='https://issuer.invalid/v1/enroll';CA='test'} }
+    $program=Join-Path $root 'openbao-certificate-client.exe'
+    $stub=Join-Path $root 'result.cmd'
+    New-Item -ItemType File $program |Out-Null
+    $config=Join-Path $root '.ssh/config'
+    [IO.Directory]::CreateDirectory((Split-Path $config))|Out-Null
+    $prior="Host other.invalid`n    User unchanged`n"
+    [IO.File]::WriteAllText($config,$prior)
+    $argsForPilot=@{Principal='pilot';Hosts=@('pilot.invalid','*.lab.invalid');Client=$program}
+    & $install @argsForPilot
+    & $install @argsForPilot
+    $copy=Join-Path $root 'test.config'
+    $rendered=[IO.File]::ReadAllText($config).Replace('openbao-certificate-client.exe','result.cmd')
+    if (!$rendered.Contains('result.cmd') -or !$rendered.EndsWith($prior)) { throw 'Unexpected changes outside hook' }
+    Set-Content $copy $rendered -Encoding ascii
+    foreach($status in 0,1){
+        [IO.File]::WriteAllText($stub,"@exit /b $status")
+        foreach($alias in 'pilot.invalid','box.lab.invalid','other.invalid'){
+            $result=(& "$env:SystemRoot/System32/OpenSSH/ssh.exe" -F $copy -G $alias 2>&1) -join "`n"
+            if ($LASTEXITCODE) {throw 'OpenSSH config parse failed'}
+            if ($alias -eq 'other.invalid') {
+                if ($result -notmatch '(?m)^user unchanged\s*$' -or $result -match '9a-cert.pub'){throw 'Unexpected match'}
+            } elseif (!$status){
+                if ($result -notmatch '(?m)^pubkeyauthentication (true|yes)\s*$' -or $result -notmatch '9a-cert.pub'){ throw 'Successful hook did not select SSH certificate' }
+            } elseif ($result -notmatch '(?m)^pubkeyauthentication (false|no)\s*$' -or $result -match '9a-cert.pub') {throw 'Renewal failure did not block authentication'}
+        }
+    }
+    & $install -Remove
+    if ([IO.File]::ReadAllText($config) -cne $prior){throw 'Rollback failed'}
+    Write-Host 'Windows SSH hook checks passed'
+} finally {
+    Remove-Item -LiteralPath $root.FullName -Recurse -Force
+}

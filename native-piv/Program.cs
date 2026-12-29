@@ -64,6 +64,7 @@ internal static class Program
             switch (args[0])
             {
                 case "ssh":
+                case "ssh-ensure":
                     if (slot != 0x9a || args.Length != 4) return 1;
                     using (var statement = session.CreateAttestationStatement(slot))
                     using (var deviceCert = session.GetAttestationCertificate())
@@ -75,7 +76,7 @@ internal static class Program
                         });
                         // Release the PC/SC session before Schannel uses the card.
                         session.Dispose();
-                        return SshEnrollment.Request(leaf, evidence, args[2], args[3]);
+                        return SshEnrollment.Request(leaf, evidence, args[2], args[3], args[0] == "ssh-ensure");
                     }
                 case "csr":
                     var metadata = session.Connection.SendCommand(new GetMetadataCommand(slot));

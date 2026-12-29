@@ -4,9 +4,11 @@ mod config;
 mod error;
 mod redaction;
 #[cfg(windows)]
+mod ssh_certificate;
+#[cfg(windows)]
 mod ssh_probe;
 #[cfg(windows)]
-mod ssh_certificate;
+pub use ssh_certificate::ensure_ssh;
 mod state;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

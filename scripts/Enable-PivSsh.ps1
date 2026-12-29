@@ -1,0 +1,90 @@
+# Run once as the target Windows user, after configuring the machine issuer policy.
+[CmdletBinding(SupportsShouldProcess)]
+param(
+    [Parameter(Mandatory,ParameterSetName="Add")][ValidatePattern('^[a-z_][a-z0-9_-]{0,62}$')][string]$Principal,
+    [Parameter(Mandatory,ParameterSetName="Add")][string[]]$Hosts,
+    [Parameter(ParameterSetName="Add")][string]$Client = "$env:LOCALAPPDATA\OpenBao Certificate Client\openbao-certificate-client.exe",
+    [Parameter(Mandatory,ParameterSetName="Remove")][switch]$Remove
+)
+
+$ErrorActionPreference = 'Stop'
+$folder = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.ssh'
+$config = Join-Path $folder 'config'
+$begin = '# BEGIN Northlake PIV SSH'
+$end = '# END Northlake PIV SSH'
+$utf8 = [Text.UTF8Encoding]::new($false,$true)
+$old = ''
+if (Test-Path -LiteralPath $config) {
+    if ((Get-Item -LiteralPath $config -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Refusing to modify a linked SSH configuration.'
+    }
+    $old = [IO.File]::ReadAllText($config, $utf8)
+}
+$rest = $old
+if ($old.Contains($begin) -or $old.Contains($end)) {
+    if (!$old.StartsWith("$begin`r`n") -or $old.Split([string[]]@($begin),[StringSplitOptions]::None).Length -ne 2 -or
+        $old.Split([string[]]@($end),[StringSplitOptions]::None).Length -ne 2) {
+        throw 'Existing PIV configuration is ambiguous. Inspect your SSH config before continuing.'
+    }
+    $index = $old.IndexOf("$end`r`n")
+    if ($index -lt 0) { throw 'Missing end marker.' }
+    $rest = $old.Substring($index + $end.Length + 2)
+}
+
+if ($Remove) {
+    $next = $rest
+} else {
+    if ($Principal -ceq 'root' -or $Principal -cnotmatch '^[a-z_][a-z0-9_-]{0,62}$' -or !$Hosts.Count) { throw 'Invalid SSH principal or hosts.' }
+    foreach ($name in $Hosts) {
+        if ($name -notmatch '^(\*\.)?[a-zA-Z0-9][a-zA-Z0-9._-]{0,251}$') {
+            throw 'Use exact host aliases, IP addresses or a trusted suffix such as *.lab.example.test.'
+        }
+    }
+    $exe = (Resolve-Path -LiteralPath $Client).Path.Replace('\','/')
+    if ($exe -cnotmatch '^[A-Za-z]:/[A-Za-z0-9 _./-]+/openbao-certificate-client\.exe$') { throw 'Use a local desktop executable in a simple path.' }
+    $exe = $exe.Replace(" ","^ ")
+    $policy = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Northlake\PivIssuer'
+    if ($policy.AutoRenew -ne 1 -or !$policy.Endpoint -or !$policy.CA) { throw 'Configure the trusted issuer and enable AutoRenew in 64-bit PowerShell first.' }
+    $pattern = $Hosts -join ','
+    # system() on Windows runs the static Match command via cmd.exe.
+    # No hostname or remote command is interpolated into the exec argument.
+    $block = @(
+        $begin
+        "Host $($Hosts -join ' ')"
+        "    User $Principal"
+        '    PreferredAuthentications publickey'
+        '    PasswordAuthentication no'
+        '    KbdInteractiveAuthentication no'
+        '    ForwardAgent no'
+        '    IdentitiesOnly yes'
+        '    PubkeyAcceptedAlgorithms ecdsa-sha2-nistp256-cert-v01@openssh.com'
+        "Match originalhost $pattern user $Principal exec `"$exe --ensure-ssh $Principal`""
+        '    PubkeyAuthentication yes'
+        '    IdentityFile ~/.ssh/northlake-9a.pub'
+        '    CertificateFile ~/.ssh/northlake-9a-cert.pub'
+        "Match originalhost $pattern"
+        '    PubkeyAuthentication no'
+        'Match all'
+        $end
+    )
+    $next = ($block -join "`r`n") + "`r`n" + $rest
+}
+
+if ($next -ceq $old) { return }
+if (!$PSCmdlet.ShouldProcess($config, 'Update only the managed PIV SSH block')) { return }
+[IO.Directory]::CreateDirectory($folder) | Out-Null
+$temp = Join-Path $folder ([guid]::NewGuid().ToString())
+try {
+    [IO.File]::WriteAllText($temp,$next,$utf8)
+    if (Test-Path -LiteralPath $config) {
+        if ([IO.File]::ReadAllText($config,$utf8) -cne $old) {throw 'SSH configuration changed. Retry.'}
+        $backup = "$config.before-piv-$([guid]::NewGuid())"
+        [IO.File]::Replace($temp,$config,$backup)
+        Write-Host "Prior configuration saved to $backup"
+    } else {
+        [IO.File]::Move($temp,$config)
+    }
+} finally {
+    if (Test-Path -LiteralPath $temp) {Remove-Item -LiteralPath $temp -Force}
+}
+Write-Host "Updated $config"

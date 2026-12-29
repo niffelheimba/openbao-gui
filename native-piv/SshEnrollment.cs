@@ -3,7 +3,7 @@ using System.Text;
 
 internal static class SshEnrollment
 {
-    public static int Request(X509Certificate2 leaf, string evidence, string endpoint, string output)
+    public static int Request(X509Certificate2 leaf, string evidence, string endpoint, string output, bool background)
     {
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0 ||
@@ -14,7 +14,17 @@ internal static class SshEnrollment
         using var identity = store.Certificates.Cast<X509Certificate2>()
             .FirstOrDefault(c => c.HasPrivateKey && c.RawData.AsSpan().SequenceEqual(leaf.RawData));
         if (identity == null) return 30;
-        if (MessageBox.Show($"Request an SSH user certificate from {uri.Authority} using the slot 9a client certificate? This shares device attestation, including the card serial number.",
+        // Headless consent only covers the machine-approved URL. Ignore any
+        // request to suppress confirmation for a caller-selected destination.
+        if (background)
+        {
+            using var machine = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64);
+            using var policy = machine.OpenSubKey(@"SOFTWARE\Northlake\PivIssuer");
+            if (policy?.GetValue("AutoRenew") is not int enabled || enabled != 1 ||
+                policy.GetValue("Endpoint", null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames) is not string approved ||
+                !String.Equals(approved, endpoint, StringComparison.Ordinal)) return 1;
+        }
+        else if (MessageBox.Show($"Request an SSH user certificate from {uri.Authority} using the slot 9a client certificate? This shares device attestation, including the card serial number.",
             "OpenBao · SSH enrollment", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
         try

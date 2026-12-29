@@ -66,7 +66,13 @@ func TestAttestedIssuance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := issuer{roots: x509.NewCertPool(), users: map[string]string{"pilot@example.test": "pilot"}, ca: ca.PublicKey()}
+	allowed := false
+	app := issuer{roots: x509.NewCertPool(), resolve: func(_ context.Context, email string) (string, error) {
+		if allowed && email == "pilot@example.test" {
+			return "pilot", nil
+		}
+		return "", denied
+	}, ca: ca.PublicKey()}
 	app.roots.AddCert(root)
 	calls := 0
 	app.sign = func(ctx context.Context, user string, key ssh.PublicKey) (string, error) {
@@ -104,11 +110,11 @@ func TestAttestedIssuance(t *testing.T) {
 	if request(good, false).Code != 403 {
 		t.Fatal("missing client auth accepted")
 	}
-	delete(app.users, "pilot@example.test")
+	allowed = false
 	if request(good, true).Code != 403 || calls != 0 {
 		t.Fatal("unauthorized signing")
 	}
-	app.users["pilot@example.test"] = "pilot"
+	allowed = true
 	response := request(good, true)
 	if response.Code != 200 || calls != 1 {
 		t.Fatalf("issue failed %d", response.Code)
