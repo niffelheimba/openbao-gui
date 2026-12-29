@@ -1,0 +1,126 @@
+import { JSDOM } from "jsdom";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { webcrypto } from "node:crypto";
+const dom = new JSDOM("<div id='root'></div>", {
+  url: "https://tauri.localhost/",
+  pretendToBeVisual: true,
+});
+const win = dom.window;
+for (const k of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "Element",
+  "Node",
+  "MutationObserver",
+  "CustomEvent",
+  "FormData",
+  "getComputedStyle",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+]) {
+  Object.defineProperty(globalThis, k, { value: win[k], configurable: true });
+}
+globalThis.confirm = () => false;
+const calls = [];
+const cert = {
+  thumbprint: "CC",
+  subject: "CN=Pilot",
+  simpleName: "Pilot",
+  serialNumber: "AB",
+  issuer: "OpenBao",
+  ekuOids: ["1.3.6.1.5.5.7.3.2"],
+  notAfter: "2031-01-10",
+  hasPrivateKey: true,
+};
+const replies = {
+  get_app_status: {
+    configured: true,
+    deploymentName: "Test",
+    session: { identity: "Pilot", expiresAt: 1900000000 },
+    profiles: [{ id: "test", label: "Work", pki_mount: "pki" }],
+    profileIdentities: [{ profileId: "test", identity: "Pilot" }],
+    serverSettings: { address: "https://example.invalid" },
+  },
+  list_embedded_roots: [
+    {
+      id: "root",
+      subject: "Test CA",
+      fingerprint: "AB",
+      installed: true,
+      refreshable: true,
+    },
+  ],
+  list_all_personal_certificates: [cert],
+  list_yubikey_certificates: [
+    {
+      slot: "9a",
+      label: "Authentication",
+      certificate: cert,
+      hasPrivateKey: true,
+      sshPublicKey: "ecdsa-sha2-nistp256 AQID",
+    },
+  ],
+  list_certificate_status: [{ profileId: "test", certificates: [cert] }],
+};
+window.__TAURI__ = {
+  core: {
+    invoke: async (name, body) => {
+      calls.push(name);
+      if (!(name in replies)) throw Error("Unexpected " + name);
+      return replies[name];
+    },
+  },
+  event: { listen: async () => () => {} },
+};
+const pause = () => new Promise((resolve) => setTimeout(resolve, 70));
+await import("../src/assets/desktop.js");
+await pause();
+for (const [title, expected] of [
+  ["Windows", "Pilot"],
+  ["YubiKey", "Authentication"],
+  ["SSH keys", "SHA256:"],
+  ["Trust", "Test CA"],
+  ["Settings", "OpenBao HTTPS address"],
+]) {
+  const button = Array.from(document.querySelectorAll("nav button")).find(
+    (b) => b.textContent.trim() === title,
+  );
+  assert.ok(button, title + " missing: " + document.body.textContent);
+  button.click();
+  await pause();
+  assert.ok(
+    document.body.textContent.includes(expected),
+    document.body.textContent.slice(0, 550),
+  );
+  assert.equal(document.querySelectorAll("input[type=password]").length, 0);
+  if (title === "SSH keys") {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      Uint8Array.from([1, 2, 3]),
+    );
+    const expected =
+      "SHA256:" + Buffer.from(digest).toString("base64").replace(/=+$/, "");
+    assert.ok(document.body.textContent.includes(expected));
+    assert.ok(document.body.textContent.includes("Kanidm"));
+    assert.doesNotMatch(document.body.textContent, /dashboard|portal/i);
+  }
+  if (title === "YubiKey") {
+    assert.equal(document.querySelector("select").value, "9a");
+    assert.ok(
+      Array.from(document.querySelectorAll("button")).some(
+        (b) => b.disabled && b.textContent.includes("Reuse key on 9a"),
+      ),
+    );
+  }
+  if (title === "Settings")
+    assert.ok(
+      document.querySelector("input[name=address]").matches(":disabled"),
+    );
+}
+assert.deepEqual(calls.sort(), Object.keys(replies).sort());
+console.log("Five desktop views rendered against synthetic Tauri data");
+dom.window.close();
+process.exit(0);

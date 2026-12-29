@@ -232,6 +232,11 @@ pub fn generate_yubikey_csr(
     })?;
     let slot_has_key = yubikey_slot_has_key(&request.slot)?;
     let slot_has_certificate = yubikey_slot_has_certificate(&request.slot, directory.path())?;
+    if replace_existing && !slot_has_key {
+        return Err(AppError::Certificate(
+            "Cannot reuse a missing key. Refresh the card and check the slot.".into(),
+        ));
+    }
     if slot_has_key && !replace_existing {
         return Err(AppError::Certificate(format!(
             "YubiKey PIV slot {} already contains a private key; choose another slot or clear it with YubiKey Manager before requesting a new certificate",
@@ -244,71 +249,24 @@ pub fn generate_yubikey_csr(
             request.slot
         )));
     }
-    let public_key_path = directory.path().join("yubikey-public.pem");
     let csr_path = directory.path().join("yubikey-request.pem");
-    let subject = format!("CN={}", common_name.replace(',', "\\,").replace('+', "\\+"));
-
     let generated_new_key = !slot_has_key;
-    if slot_has_key {
-        let output = run_ykman(&[
-            "piv",
-            "keys",
-            "export",
-            "--verify",
-            &request.slot,
-            path_text(&public_key_path)?,
-        ])?;
-        if !output.status.success() {
-            return Err(AppError::Certificate(command_error(
-                "YubiKey Manager could not export the existing PIV public key",
-                &output,
-            )));
-        }
-    } else {
-        let mut generate_args = vec![
-            "piv",
-            "keys",
-            "generate",
-            "--algorithm",
-            &request.algorithm,
-            "--pin-policy",
-            &request.pin_policy,
-            "--touch-policy",
-            &request.touch_policy,
-        ];
-        generate_args.push(&request.slot);
-        generate_args.push(path_text(&public_key_path)?);
-        let output = run_ykman(&generate_args)?;
-        if !output.status.success() {
-            return Err(AppError::Certificate(command_error(
-                "YubiKey Manager could not generate a PIV key",
-                &output,
-            )));
-        }
-    }
-
-    let output = run_ykman(&[
-        "piv",
-        "certificates",
-        "request",
-        "--subject",
-        &subject,
+    native_piv(&[
+        "csr",
         &request.slot,
-        path_text(&public_key_path)?,
+        if slot_has_key { "reuse" } else { "create" },
+        &request.algorithm,
+        &request.pin_policy,
+        &request.touch_policy,
+        common_name,
         path_text(&csr_path)?,
     ])?;
-    if !output.status.success() {
-        return Err(AppError::Certificate(command_error(
-            "YubiKey Manager could not generate a CSR",
-            &output,
-        )));
-    }
     let csr_pem = std::fs::read_to_string(&csr_path).map_err(|_| {
-        AppError::Certificate("YubiKey Manager did not produce a certificate request".into())
+        AppError::Certificate("The native PIV helper did not produce a certificate request".into())
     })?;
     if !csr_pem.contains("BEGIN CERTIFICATE REQUEST") {
         return Err(AppError::Certificate(
-            "YubiKey Manager produced an unexpected CSR format".into(),
+            "The native PIV helper produced an unexpected CSR format".into(),
         ));
     }
     Ok((csr_pem, directory, generated_new_key))
@@ -329,31 +287,53 @@ pub fn import_yubikey_certificate(
     std::fs::write(&cert_path, certificate_pem).map_err(|_| {
         AppError::Certificate("could not stage the signed YubiKey certificate".into())
     })?;
-    let mut args = vec!["piv", "certificates", "import", "--verify"];
-    args.push(&request.slot);
-    args.push(path_text(&cert_path)?);
-    let output = run_ykman(&args)?;
-    if !output.status.success() {
-        return Err(AppError::Certificate(command_error(
-            "YubiKey Manager could not import the signed certificate",
-            &output,
-        )));
-    }
+    native_piv(&["import", &request.slot, path_text(&cert_path)?])?;
     Ok(metadata)
 }
 
-pub fn delete_yubikey_certificate(request: &YubiKeyRequest) -> AppResult<()> {
+pub fn delete_yubikey_certificate(request: &YubiKeyRequest, serial: &str) -> AppResult<()> {
     validate_yubikey_request(request)?;
-    let mut args = vec!["piv", "certificates", "delete"];
-    args.push(&request.slot);
-    let output = run_ykman(&args)?;
-    if !output.status.success() {
-        return Err(AppError::Certificate(command_error(
-            "YubiKey Manager could not remove the certificate",
-            &output,
-        )));
+    let serial = serial.replace(':', "");
+    if serial.is_empty() || !serial.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(AppError::Certificate("Invalid PIV serial".into()));
     }
-    Ok(())
+    native_piv(&["delete", &request.slot, &serial])
+}
+
+#[cfg(windows)]
+fn native_piv(args: &[&str]) -> AppResult<()> {
+    use std::os::windows::process::CommandExt;
+    let path = std::env::current_exe()
+        .map_err(|_| AppError::Internal)?
+        .with_file_name("Northlake.Piv.exe");
+    let result = Command::new(path)
+        .args(args)
+        .creation_flags(0x08000000)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|_| {
+            AppError::Certificate(
+                "Native PIV helper unavailable. Reinstall the desktop client.".into(),
+            )
+        })?;
+    if result.success() {
+        return Ok(());
+    }
+    Err(AppError::Certificate(match result.code(){
+        Some(2)=>"PIV operation cancelled. Check card state before retrying.",
+        Some(5)=>"Cannot establish slot state. Check card firmware.",
+        Some(6)=>"Slot contents changed or key mismatch. Refresh before continuing.",
+        Some(9)=>"Attach exactly one YubiKey and retry.",
+        Some(8)=>"A PIV operation is already active.",
+        _=>"PIV operation failed. Check the card and remaining PIN attempts before retrying. A generated key stays on the card.",
+    }.into()))
+}
+
+#[cfg(not(windows))]
+fn native_piv(_: &[&str]) -> AppResult<()> {
+    Err(AppError::Certificate("Windows required".into()))
 }
 
 fn validate_yubikey_request(request: &YubiKeyRequest) -> AppResult<()> {
@@ -722,26 +702,13 @@ fn run_ykman(args: &[&str]) -> AppResult<std::process::Output> {
                 "could not create a private YubiKey Manager work directory".into(),
             )
         })?;
-    // Keep interactive credentials entirely in ykman's own console.
-    if matches!(
-        args.get(2),
-        Some(&"generate" | &"request" | &"import" | &"delete")
-    ) || args.contains(&"--verify")
-    {
-        return Command::new(&executable)
-            .args(args)
-            .env("XDG_DATA_HOME", ykman_data.path())
-            .env("XDG_CACHE_HOME", ykman_data.path())
-            .creation_flags(0x00000010) // CREATE_NEW_CONSOLE
-            .status()
-            .map(|status| std::process::Output {
-                status,
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-            })
-            .map_err(|_| {
-                AppError::Certificate("Could not start interactive YubiKey Manager".into())
-            });
+    if !matches!(
+        args,
+        ["piv", "keys", "info", _] | ["piv", "certificates", "export", _, _]
+    ) {
+        return Err(AppError::Certificate(
+            "Only read-only inventory commands are permitted".into(),
+        ));
     }
     let mut child = Command::new(&executable)
         .args(args)

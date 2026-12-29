@@ -1,14 +1,130 @@
-@import "tailwindcss/theme.css";
-@import "tailwindcss/utilities.css" source(none);
-@source "./ssh.tsx";
-@source "./components/ui/button.tsx";
+@import "tailwindcss";
+@source "./components/ui";
 @theme inline {
- --color-primary: var(--ssh-primary);
- --color-primary-foreground:var(--ssh-on-primary);
- --color-muted-foreground:var(--ssh-muted);
- --color-border:var(--ssh-border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted);
+  --color-muted: var(--accent);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-secondary: var(--accent);
+  --color-secondary-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--muted);
+  --color-destructive: #c93434;
 }
-#ssh-access {--ssh-primary:#171717;--ssh-on-primary:#fafafa;--ssh-muted:#666;--ssh-border:#e5e5e5;font-family:system-ui,sans-serif;}
-@media (prefers-color-scheme:dark){#ssh-access{--ssh-primary:#fafafa;--ssh-on-primary:#171717;--ssh-muted:#aaa;--ssh-border:#404040;}}
-#ssh-access button {background:var(--ssh-primary);color:var(--ssh-on-primary);border:0;}
-#ssh-access article {border:1px solid var(--ssh-border);border-radius:12px;padding:16px;margin-block:14px}
+:root {
+  color-scheme: light;
+  --background: #fafafa;
+  --foreground: #171717;
+  --card: #fff;
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+  --muted: #656565;
+  --border: #e5e5e5;
+  --accent: #eee;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: #0a0a0a;
+    --foreground: #fafafa;
+    --card: #171717;
+    --primary: #fafafa;
+    --primary-foreground: #171717;
+    --muted: #aaa;
+    --border: #373737;
+    --accent: #272727;
+  }
+}
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font:
+      14px/1.55 "Segoe UI",
+      system-ui,
+      sans-serif;
+  }
+  main {
+    max-width: 900px;
+    margin: auto;
+    padding: 24px;
+    overflow-wrap: anywhere;
+  }
+  h1 {
+    font-size: 26px;
+    font-weight: 650;
+    letter-spacing: -0.035em;
+  }
+  small {
+    color: var(--muted);
+    font-weight: 600;
+  }
+  nav {
+    margin: 18px 0;
+    padding-block: 8px;
+    border-block: 1px solid var(--border);
+  }
+  article + article,
+  [data-slot="card-content"] > div + div {
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+  }
+  fieldset > [data-slot="card"] + [data-slot="card"] {
+    margin-top: 16px;
+  }
+  article > p,
+  details {
+    color: var(--muted);
+    margin: 5px 0;
+  }
+  article > button,
+  article > div {
+    margin-top: 10px;
+  }
+  select {
+    display: block;
+    width: 100%;
+    margin-top: 5px;
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    border-radius: 7px;
+    background: var(--card);
+  }
+  summary,
+  button {
+    cursor: pointer;
+  }
+  label {
+    font-weight: 500;
+    display: block;
+  }
+  label input {
+    margin-top: 5px;
+  }
+  [role="status"],
+  [role="alert"] {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--accent);
+    margin-bottom: 12px;
+    white-space: pre-wrap;
+  }
+  [role="alert"] {
+    border-left: 3px solid #d97706;
+  }
+  @media (max-width: 520px) {
+    main {
+      padding: 12px;
+    }
+  }
+}

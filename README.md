@@ -32,7 +32,7 @@ Check the local machine before building:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/check-prereqs.ps1
 ```
 
-Add `-IncludeYubiKey` when preparing for the later hardware-backed-key milestone.
+Add `-IncludeYubiKey` to check the inventory dependency. Install .NET 8 SDK, Node 22 and pnpm 11.25.0 for Windows builds. Run `./scripts/build-desktop.ps1` before standalone Cargo builds/tests. Copy the published helper beside the application executable for unbundled development.
 
 ```powershell
 cargo test --workspace
@@ -75,7 +75,7 @@ embedded deployment remains unconfigured or contains placeholder trust material.
   back to an embedded root before Windows accepts a certificate
 - Current User certificate inventory with expiry display and explicit replacement
   confirmation
-- YubiKey PIV-backed mTLS issuance through an installed `ykman`, including slot
+- YubiKey PIV-backed mTLS issuance through the bundled Yubico SDK helper, including slot
   inventory, expired-certificate removal, and renewal using an existing hardware
   key
 - Local loopback mTLS test-site scripts for checking whether Windows/browser TLS
@@ -94,8 +94,7 @@ replay and cross-identity denial, Windows trust/leaf enrollment, CNG
 non-exportability, and an actual loopback mTLS handshake.
 
 YubiKey support does not bundle YubiKey Manager. Install `ykman` separately; the
-client uses it to generate PIV keys, create CSRs, import signed certificates, and
-inspect/remove certificates from common PIV slots.
+client limits ykman to read-only key metadata and public certificate export. Native writes use the bundled .NET helper.
 
 For a quick browser/client-certificate smoke test, start the local mTLS site:
 
@@ -114,20 +113,32 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Stop-MtlsTestS
 ## PIV enrollment and SSH registration
 
 Install the official YubiKey Manager CLI in Program Files/Yubico/YubiKey Manager CLI.
-This build prompts in separate interactive ykman consoles. Do not put PINs
-or management keys in the webview, command arguments or support tickets.
-Cancel with Ctrl+C. A failure after generation deliberately preserves the key.
-Inspect the slot before retrying. Do not clear an occupied slot to retry.
+Use the native Windows dialog in Northlake.Piv.exe for PIN or management key
+entry. Cancel to stop. Hardware touch may also be required. No credentials are
+collected by the Tauri renderer or passed in command arguments. A masked local
+dialog runs on the regular desktop, not Windows secure desktop. Treat it like
+other password entry on your workstation. The helper clears the byte buffer
+after SDK submission. Windows controls and managed strings may retain copies in
+the process until it exits. Never share credentials in chat.
 
-After refreshing a P-256 certificate in slot 9a, compare the displayed SSH
-fingerprint against your SSH agent. Copy the public key to My account / SSH
-keys in the dashboard and verify its fingerprint before confirming. This
-exports certificate public data only. It does not attest hardware origin or
-configure a Windows SSH agent. Test both hosts with file fallback disabled.
-Retain the public key for removal. Remove SSH authorization separately before
-discarding the card or replacing the key. Revoking mTLS alone leaves SSH active.
+Connect only one card, with PIV metadata support (firmware 5.3+). Check slot,
+subject and policies before approving. Protected management keys use the PIN.
+A manually configured management key requires hex input. Use Cancel when
+uncertain. If signing or import fails after generation, keep the card, refresh,
+and verify the slot before requesting again with the existing key. Never reset
+PIV to recover a single request. A failed import after issuance can leave a
+certificate in OpenBao. Check before issuing again. Removing a certificate
+revokes it first and may leave a revoked copy if local deletion is cancelled.
 
-Rebuild the embedded SSH panel from ui/ with pnpm install --frozen-lockfile
-and pnpm build. Commit src/ssh-ui alongside the source. This panel uses the
-dashboard shadcn Button and theme. The existing tray and certificate forms
-remain in src/app.js. Hardware prompts require a physical Windows pilot.
+For SSH select SSH keys after refreshing a card with a P-256 certificate in 9a.
+Copy the public key into Kanidm's own SSH key settings. Compare the fingerprint
+with the SSH agent before saving. The optional portal is independent.
+This does not prove hardware origin, install an SSH agent, or change the VMs.
+Remove SSH authorization in Kanidm separately when retiring a key. Revoking
+mTLS leaves SSH active.
+
+The desktop-only React frontend lives under ui/. Run scripts/build-desktop.ps1
+from PowerShell before Cargo tests or packaging. It publishes the Windows x64
+helper, builds the shadcn UI into src/assets and runs a mocked five-tab smoke
+test. Commit the two bundled assets with renderer changes. The tray and Tauri
+commands remain native. Test with a spare physical card before adoption.

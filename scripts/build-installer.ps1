@@ -38,6 +38,7 @@ function Invoke-Checked {
 $workspace = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 Push-Location $workspace
 try {
+    & ./scripts/build-desktop.ps1
     $cargo = Resolve-RequiredCommand -Name "cargo" -InstallHint "Install Rust stable with the MSVC Windows target from https://rustup.rs/."
 
     $webViewRuntime = @(

@@ -730,7 +730,7 @@ async fn remove_yubikey_certificate(
         pin_policy: "once".into(),
         touch_policy: "cached".into(),
     };
-    tokio::task::spawn_blocking(move || certificates::delete_yubikey_certificate(&yubikey_request))
+    tokio::task::spawn_blocking(move || certificates::delete_yubikey_certificate(&yubikey_request, &serial_number))
         .await
         .map_err(|_| AppError::Internal)?
 }

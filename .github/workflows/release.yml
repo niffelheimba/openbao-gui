@@ -16,6 +16,16 @@ jobs:
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/assert-release-config.ps1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - run: ./scripts/build-desktop.ps1
       - run: cargo test --workspace --locked
       - run: cargo install tauri-cli --version '^2' --locked
       - run: cargo tauri build --bundles nsis

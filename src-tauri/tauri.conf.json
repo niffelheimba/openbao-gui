@@ -31,7 +31,7 @@
     "category": "Utility",
     "shortDescription": "Enroll certificates from OpenBao",
     "longDescription": "Per-user Windows root trust and certificate enrollment through OpenBao and OIDC.",
-    "resources": ["resources/deployment.json"],
+    "resources": ["resources/deployment.json", "Northlake.Piv.exe"],
     "windows": {
       "webviewInstallMode": { "type": "skip" },
       "nsis": {

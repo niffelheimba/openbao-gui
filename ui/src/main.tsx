@@ -1,0 +1,674 @@
+import React, { useEffect, useState, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ShieldCheck,
+  Monitor,
+  KeyRound,
+  Settings,
+  RefreshCw,
+  Usb,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  CardDescription,
+} from "@/components/ui/card";
+import { SSHAccess } from "./ssh";
+import { inventory } from "./lifecycle";
+import "./ssh.css";
+
+const { invoke } = window.__TAURI__.core;
+const pages = [
+  ["Windows", Monitor],
+  ["YubiKey", Usb],
+  ["SSH keys", KeyRound],
+  ["Trust", ShieldCheck],
+  ["Settings", Settings],
+];
+const slots = ["9a", "9c", "9d", "9e"];
+function Choice({ title, value, set, items }) {
+  return (
+    <label>
+      {title}
+      <select value={value} onChange={(e) => set(e.target.value)}>
+        {items.map((i) => (
+          <option key={i}>{i}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+function Section({ title, detail, children }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {detail && <CardDescription>{detail}</CardDescription>}
+      </CardHeader>
+      <CardContent className="space-y-4">{children}</CardContent>
+    </Card>
+  );
+}
+function App() {
+  const [state, set] = useState(null),
+    [page, go] = useState("Windows"),
+    [message, say] = useState(""),
+    [pending, wait] = useState(false),
+    [busy, lock] = useState(false);
+  const [slot, selectSlot] = useState("9a"),
+    [algorithm, algo] = useState("eccp256"),
+    [pinPolicy, pin] = useState("once"),
+    [touchPolicy, touch] = useState("cached");
+  const generation = useRef(0),
+    active = useRef(false);
+  async function refresh() {
+    const id = ++generation.current;
+    try {
+      const status = await invoke("get_app_status");
+      const [roots, personal, card, profiles] = await Promise.allSettled([
+        invoke("list_embedded_roots"),
+        invoke("list_all_personal_certificates"),
+        invoke("list_yubikey_certificates"),
+        status.session
+          ? invoke("list_certificate_status")
+          : Promise.resolve([]),
+      ]);
+      if (id !== generation.current) return;
+      set({
+        status,
+        roots: roots.value || [],
+        personal: personal.value || [],
+        card: card.value || [],
+        index: new Map(
+          (profiles.value || []).map((p) => [p.profileId, p.certificates]),
+        ),
+        errors: [roots, personal, card, profiles].map((v) =>
+          v.status === "rejected" ? String(v.reason) : "",
+        ),
+      });
+    } catch (e) {
+      if (id === generation.current) {
+        set(null);
+        say(String(e));
+      }
+    }
+  }
+  useEffect(() => {
+    let closed = false;
+    const sub = window.__TAURI__.event.listen("session-changed", () => {
+      if (!closed) refresh();
+    });
+    refresh();
+    return () => {
+      closed = true;
+      sub.then((f) => f());
+    };
+  }, []);
+  async function run(task, notice = "Working…") {
+    if (active.current) return;
+    active.current = true;
+    lock(true);
+    say(notice);
+    try {
+      say((await task()) || "Done.");
+    } catch (e) {
+      say(String(e));
+    } finally {
+      await refresh();
+      active.current = false;
+      lock(false);
+    }
+  }
+  if (!state)
+    return (
+      <main>
+        <p>{message || "Opening certificate stores…"}</p>
+        <Button onClick={refresh}>Retry</Button>
+      </main>
+    );
+  const { status, roots, personal, card, index, errors } = state;
+  const session = status.session;
+  const helpers = inventory(status, index);
+  const ssh = card.find((s) => s.slot === "9a")?.sshPublicKey;
+  const profiles = status.profiles || [];
+  const chosen = card.find((s) => s.slot === slot);
+  function request(profile, existing = null) {
+    const target = existing?.slot || slot;
+    if (
+      !confirm(
+        existing
+          ? "Reuse the key in " + target + " and replace its certificate?"
+          : "Generate a new " +
+              algorithm +
+              " key in " +
+              target +
+              "? PIN " +
+              pinPolicy +
+              ", touch " +
+              touchPolicy +
+              ". Interrupted issuance may leave a key on the card.",
+      )
+    )
+      return;
+    run(async () => {
+      const out = await invoke("issue_yubikey_certificate", {
+        request: {
+          profileId: profile.id,
+          slot: target,
+          algorithm,
+          pinPolicy,
+          touchPolicy,
+          replaceExisting: !!existing,
+        },
+      });
+      return (
+        "Imported " + out.thumbprint + " · " + (out.warnings || []).join(" ")
+      );
+    }, "Use the native Windows PIV prompt and touch the key if it blinks.");
+  }
+  function cert(c, device = null) {
+    const mount = helpers.pkiMountForCertificate(c);
+    const managed = helpers.isAppManageableCertificate(c);
+    const expired = helpers.isExpired(c);
+    const readiness = helpers.tlsReadiness(c);
+    const matches = helpers.matchingConfiguredProfiles(c);
+    const localOnly = !device && !managed && expired;
+    function remove() {
+      if (
+        !confirm(
+          localOnly
+            ? "Remove this expired local Windows copy only?"
+            : "Revoke " +
+                c.serialNumber +
+                " at " +
+                mount +
+                " and remove the certificate? SSH access remains active. " +
+                (device ? "The key remains in slot " + device.slot + "." : ""),
+        )
+      )
+        return;
+      run(async () => {
+        if (device)
+          await invoke("remove_yubikey_certificate", {
+            request: {
+              slot: device.slot,
+              serialNumber: c.serialNumber,
+              pkiMount: mount,
+            },
+          });
+        else
+          await invoke("remove_personal_certificate", {
+            request: {
+              thumbprint: c.thumbprint,
+              serialNumber: localOnly ? "" : c.serialNumber,
+              pkiMount: localOnly ? null : mount,
+              revoke: !localOnly,
+            },
+          });
+        return localOnly
+          ? "Local copy removed."
+          : "Revoked and removed. SSH permissions are unchanged.";
+      });
+    }
+    return (
+      <article key={c.thumbprint}>
+        <strong>{c.simpleName || c.subject}</strong>
+        <p>
+          {helpers.certificateLifecycle(c).label} · {readiness.label}{" "}
+          {helpers.expiringSoon(c) && "· Expires soon"}
+        </p>
+        <p>
+          {helpers.certificatePurpose(c)} ·{" "}
+          {c.hasPrivateKey ? "Private key available" : "Certificate only"}
+        </p>
+        <p>Expires {helpers.formatCertificateDate(c.notAfter)}</p>
+        <p>{helpers.configuredProfileLabel(c)}</p>
+        {readiness.message && <p role="alert">{readiness.message}</p>}
+        <details>
+          <summary>Certificate details</summary>
+          <p>{c.subject}</p>
+          <p>Issuer · {c.issuer}</p>
+          <p>Serial · {c.serialNumber}</p>
+          <p>{c.thumbprint}</p>
+          <p>{[...(c.emailNames || []), ...(c.dnsNames || [])].join(", ")}</p>
+        </details>
+        <div className="flex flex-wrap gap-2">
+          {device &&
+            managed &&
+            device.hasPrivateKey &&
+            matches.map((p) => (
+              <Button
+                key={p.id}
+                disabled={!session}
+                onClick={() => request(p, device)}
+              >
+                Renew {p.label}
+              </Button>
+            ))}
+          {(managed || localOnly) && (
+            <Button
+              variant="destructive"
+              disabled={!localOnly && (!session || !mount)}
+              onClick={remove}
+            >
+              {localOnly ? "Remove expired copy" : "Revoke and remove"}
+            </Button>
+          )}
+        </div>
+      </article>
+    );
+  }
+  async function login() {
+    if (pending) {
+      try {
+        await invoke("cancel_login");
+      } catch (e) {
+        say(String(e));
+      }
+      return;
+    }
+    wait(true);
+    say("Finish sign-in in your browser.");
+    try {
+      await invoke("login");
+      say("Signed in.");
+    } catch (e) {
+      say(String(e));
+    } finally {
+      wait(false);
+      await refresh();
+    }
+  }
+  return (
+    <main>
+      <header className="flex justify-between items-center gap-3">
+        <div>
+          <small>{status.deploymentName}</small>
+          <h1>Certificates</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            title="Refresh inventory"
+            aria-label="Refresh inventory"
+            variant="outline"
+            disabled={busy || pending}
+            onClick={refresh}
+          >
+            <RefreshCw size={16} />
+          </Button>
+          <Button
+            disabled={busy || !status.configured}
+            onClick={() =>
+              session
+                ? run(async () => {
+                    await invoke("logout");
+                    return "Signed out.";
+                  })
+                : login()
+            }
+          >
+            {pending ? "Cancel" : session ? "Sign out" : "Sign in"}
+          </Button>
+        </div>
+      </header>
+      <p>
+        {session
+          ? session.identity +
+            " · Session expires " +
+            new Date(session.expiresAt * 1000).toLocaleString()
+          : "Sign in to request or revoke certificates."}
+      </p>
+      {!status.configured && <p role="alert">{status.configurationMessage}</p>}
+      <nav className="flex flex-wrap gap-1">
+        {pages.map(([name, Icon]) => (
+          <Button
+            key={name}
+            variant={page === name ? "default" : "ghost"}
+            aria-pressed={page === name}
+            onClick={() => go(name)}
+          >
+            <Icon size={15} />
+            {name}
+          </Button>
+        ))}
+      </nav>
+      {message && <p role="status">{message}</p>}
+      <fieldset disabled={busy || pending}>
+        {page === "Windows" && (
+          <>
+            <Section
+              title="Windows certificates"
+              detail="New private keys stay in the Windows software key store."
+            >
+              {errors[3] && <p role="alert">{errors[3]}</p>}
+              {!profiles.length && <p>No profiles configured.</p>}
+              {profiles.map((p) => {
+                const list = index.get(p.id) || [];
+                return (
+                  <article key={p.id}>
+                    <strong>{p.label}</strong>
+                    <p>{p.description}</p>
+                    <p>
+                      {list.length} installed ·{" "}
+                      {list.filter(helpers.isExpired).length} expired
+                    </p>
+                    <Button
+                      disabled={!session || !!errors[3]}
+                      onClick={() => {
+                        if (
+                          confirm(
+                            list.length
+                              ? "Issue a replacement? Verify it before removing the old certificate."
+                              : "Generate a Windows key and request this certificate?",
+                          )
+                        )
+                          run(async () => {
+                            const out = await invoke("issue_certificate", {
+                              profileId: p.id,
+                              replaceExisting: list.length > 0,
+                            });
+                            return (
+                              "Installed " +
+                              out.thumbprint +
+                              " " +
+                              (out.warnings || []).join(" ")
+                            );
+                          });
+                      }}
+                    >
+                      {list.length ? "Replace" : "Request"}
+                    </Button>
+                  </article>
+                );
+              })}
+            </Section>
+            <Section
+              title="Installed certificates"
+              detail="Current user · Personal"
+            >
+              {errors[1] ||
+                personal
+                  .filter((c) => c.hasPrivateKey || c.ekuOids?.length)
+                  .map((c) => cert(c))}
+              {!errors[1] && !personal.length && (
+                <p>No personal certificates.</p>
+              )}
+            </Section>
+          </>
+        )}
+        {page === "YubiKey" && (
+          <>
+            <Section
+              title="PIV enrollment"
+              detail="Connect one YubiKey. Enter your PIN only in the Windows PIV dialog. Touch the card if it flashes."
+            >
+              {errors[2] && <p role="alert">{errors[2]}</p>}
+              <div className="grid grid-cols-2 gap-3">
+                <Choice
+                  title="Slot"
+                  value={slot}
+                  set={selectSlot}
+                  items={slots}
+                />
+                <Choice
+                  title="Algorithm"
+                  value={algorithm}
+                  set={algo}
+                  items={[
+                    "eccp256",
+                    "eccp384",
+                    "rsa2048",
+                    "rsa3072",
+                    "rsa4096",
+                  ]}
+                />
+                <Choice
+                  title="PIN policy"
+                  value={pinPolicy}
+                  set={pin}
+                  items={["once", "always", "default", "never"]}
+                />
+                <Choice
+                  title="Touch policy"
+                  value={touchPolicy}
+                  set={touch}
+                  items={["cached", "always", "default", "never"]}
+                />
+              </div>
+              {slot !== "9a" && (
+                <p role="alert">
+                  Use 9a for browser authentication and SSH export.
+                </p>
+              )}
+              {pinPolicy === "never" && (
+                <p role="alert">This permits use without PIN verification.</p>
+              )}
+              {chosen && (chosen.hasPrivateKey || chosen.certificate) && (
+                <p>
+                  Existing key policies stay unchanged. Renew installed
+                  certificates below.
+                </p>
+              )}
+              {chosen?.hasPrivateKey && !chosen.certificate && (
+                <p>
+                  Key only. Verify the card and slot before resuming with this
+                  existing key. Algorithm, PIN and touch settings apply only to
+                  new keys.
+                </p>
+              )}
+              {profiles.map((p) => (
+                <article key={p.id}>
+                  <strong>{p.label}</strong>
+                  <p>{p.description}</p>
+                  <Button
+                    disabled={!session || !chosen || !!chosen.certificate}
+                    onClick={() =>
+                      request(p, chosen?.hasPrivateKey ? chosen : null)
+                    }
+                  >
+                    {chosen?.hasPrivateKey ? "Reuse key on " : "Request on "}
+                    {slot}
+                  </Button>
+                </article>
+              ))}
+            </Section>
+            <Section title="PIV slots">
+              {card.map((s) => (
+                <div key={s.slot}>
+                  <strong>
+                    {s.slot} · {s.label}
+                  </strong>
+                  <p>
+                    {s.hasPrivateKey
+                      ? [
+                          s.keyAlgorithm,
+                          "PIN " + s.pinPolicy,
+                          "Touch " + s.touchPolicy,
+                        ].join(" · ")
+                      : "No private key detected"}
+                  </p>
+                  {s.certificate ? (
+                    cert(s.certificate, s)
+                  ) : (
+                    <p>No certificate</p>
+                  )}
+                </div>
+              ))}
+            </Section>
+          </>
+        )}
+        {page === "SSH keys" && (
+          <Section
+            title="Kanidm SSH keys"
+            detail="Only the public key is copied. Refresh after changing cards."
+          >
+            {errors[2] ||
+              (ssh ? (
+                <SSHAccess key={ssh} value={ssh} />
+              ) : (
+                <p>
+                  Insert a YubiKey with a P-256 authentication certificate in 9a
+                  and refresh. Use YubiKey to enroll a new card.
+                </p>
+              ))}
+          </Section>
+        )}
+        {page === "Trust" && (
+          <Section
+            title="Trusted roots"
+            detail="Verify the SHA-256 fingerprint before trusting a root for this Windows account."
+          >
+            {errors[0] ||
+              (!roots.length
+                ? "No embedded roots."
+                : roots.map((r) => (
+                    <article key={r.id}>
+                      <strong>{r.subject}</strong>
+                      <p className="font-mono break-all">{r.fingerprint}</p>
+                      <p>
+                        {r.installed
+                          ? "Trusted for this user"
+                          : r.machineInstalled
+                            ? "Trusted machine-wide"
+                            : "Not installed"}{" "}
+                        · {r.notBefore} – {r.notAfter}
+                      </p>
+                      <div className="flex gap-2">
+                        <Button
+                          variant={r.installed ? "destructive" : "default"}
+                          onClick={() => {
+                            if (
+                              confirm(
+                                (r.installed ? "Remove trust for " : "Trust ") +
+                                  r.subject +
+                                  "?\n" +
+                                  r.fingerprint,
+                              )
+                            )
+                              run(() =>
+                                invoke(
+                                  r.installed ? "remove_root" : "install_root",
+                                  { rootId: r.id },
+                                ),
+                              );
+                          }}
+                        >
+                          {r.installed ? "Remove" : "Trust"}
+                        </Button>
+                        {r.installed && r.refreshable && (
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              run(async () => {
+                                const v = await invoke("check_root_update", {
+                                  rootId: r.id,
+                                });
+                                if (v.installed) return "Already current.";
+                                if (
+                                  !confirm(
+                                    "Trust updated root?\n" +
+                                      v.subject +
+                                      "\nSHA256 " +
+                                      v.fingerprint,
+                                  )
+                                )
+                                  return "Update cancelled.";
+                                await invoke("approve_root_update", {
+                                  rootId: v.id,
+                                  expectedFingerprint: v.fingerprint,
+                                });
+                                return "Trust updated.";
+                              })
+                            }
+                          >
+                            Check update
+                          </Button>
+                        )}
+                      </div>
+                    </article>
+                  )))}
+          </Section>
+        )}
+        {page === "Settings" && (
+          <Section
+            title="Server settings"
+            detail={
+              status.serverOverride ? "Per-user settings" : "Embedded defaults"
+            }
+          >
+            <Button
+              variant="outline"
+              disabled={!status.configured}
+              onClick={() =>
+                run(async () => {
+                  const h = await invoke("check_openbao_connection");
+                  return "Connection trusted. " + (h.version || "");
+                })
+              }
+            >
+              Check connection
+            </Button>
+            <form
+              key={JSON.stringify(status.serverSettings)}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const settings = Object.fromEntries(
+                  Array.from(new FormData(e.currentTarget), ([k, v]) => [
+                    k,
+                    String(v).trim() || null,
+                  ]),
+                );
+                run(async () => {
+                  await invoke("save_server_settings", {
+                    settings: { ...settings, schemaVersion: 1 },
+                  });
+                  return "Exit from the tray and restart to apply settings.";
+                });
+              }}
+            >
+              <fieldset disabled={!!session || pending} className="space-y-4">
+                {Object.entries({
+                  address: "OpenBao HTTPS address",
+                  namespace: "Namespace (optional)",
+                  authMount: "Auth mount",
+                  oidcRole: "OIDC role",
+                }).map(([k, title]) => (
+                  <label key={k}>
+                    {title}
+                    <Input
+                      required={k !== "namespace"}
+                      name={k}
+                      defaultValue={status.serverSettings[k] || ""}
+                    />
+                  </label>
+                ))}
+                <div className="flex gap-2">
+                  <Button type="submit">Save settings</Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!status.serverOverride}
+                    onClick={() => {
+                      if (confirm("Restore embedded server defaults?"))
+                        run(async () => {
+                          await invoke("reset_server_settings");
+                          return "Restart from the tray to apply defaults.";
+                        });
+                    }}
+                  >
+                    Restore defaults
+                  </Button>
+                </div>
+              </fieldset>
+            </form>
+          </Section>
+        )}
+      </fieldset>
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
