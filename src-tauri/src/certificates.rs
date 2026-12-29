@@ -219,6 +219,23 @@ Silent=TRUE
     }
 }
 
+pub fn check_slot(slot: &str, expected: Option<&str>, key: bool) -> AppResult<()> {
+    let current = list_yubikey_certificates()?
+        .into_iter()
+        .find(|s| s.slot == slot);
+    if !current
+        .as_ref()
+        .is_some_and(|s| slot_matches(s, expected, key))
+    {
+        return Err(AppError::Certificate("Slot changed. Refresh and verify the card before continuing. Check OpenBao for outstanding certificates.".into()));
+    }
+    Ok(())
+}
+
+fn slot_matches(s: &YubiKeySlotCertificate, expected: Option<&str>, key: bool) -> bool {
+    s.has_private_key == key && s.certificate.as_ref().map(|c| c.thumbprint.as_str()) == expected
+}
+
 pub fn generate_yubikey_csr(
     _profile: &CertificateProfile,
     common_name: &str,
@@ -239,13 +256,13 @@ pub fn generate_yubikey_csr(
     }
     if slot_has_key && !replace_existing {
         return Err(AppError::Certificate(format!(
-            "YubiKey PIV slot {} already contains a private key; choose another slot or clear it with YubiKey Manager before requesting a new certificate",
+            "Slot {} contains a key. Refresh to review recovery or choose another slot.",
             request.slot
         )));
     }
     if slot_has_certificate && !replace_existing {
         return Err(AppError::Certificate(format!(
-            "YubiKey PIV slot {} already contains a certificate; choose another slot or clear it with YubiKey Manager before requesting a new certificate",
+            "Slot {} contains a certificate. Refresh to verify its serial before renewal.",
             request.slot
         )));
     }
@@ -383,7 +400,24 @@ fn validate_yubikey_request(request: &YubiKeyRequest) -> AppResult<()> {
 fn yubikey_slot_has_certificate(slot: &str, directory: &std::path::Path) -> AppResult<bool> {
     let path = directory.join("existing-yubikey-certificate.pem");
     let output = run_ykman(&["piv", "certificates", "export", slot, path_text(&path)?])?;
-    Ok(output.status.success() && path.exists())
+    certificate_present(&output, path.is_file())
+}
+
+fn certificate_present(output: &std::process::Output, exists: bool) -> AppResult<bool> {
+    if output.status.success() && exists {
+        return Ok(true);
+    }
+    let diagnostic = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+    if !output.status.success()
+        && !exists
+        && (diagnostic.contains("no certificate found")
+            || diagnostic.contains("no certificate in slot"))
+    {
+        return Ok(false);
+    }
+    Err(AppError::Certificate(
+        "Cannot confirm slot contents. Reconnect one card and refresh before enrollment.".into(),
+    ))
 }
 
 fn yubikey_slot_has_key(slot: &str) -> AppResult<bool> {
@@ -404,10 +438,8 @@ fn yubikey_key_info_from_output(
     }
     let lowered = text.to_ascii_lowercase();
     if lowered.contains("no key")
-        || lowered.contains("not found")
         || lowered.contains("object not found")
-        || lowered.contains("not present")
-        || lowered.contains("empty")
+        || lowered.contains("slot is empty")
     {
         Ok(None)
     } else {
@@ -494,7 +526,7 @@ pub fn list_yubikey_certificates() -> AppResult<Vec<YubiKeySlotCertificate>> {
             path_text(&cert_path)?,
         ])?;
         let mut ssh_public_key = None;
-        let certificate = if output.status.success() && cert_path.exists() {
+        let certificate = if certificate_present(&output, cert_path.is_file())? {
             let pem = std::fs::read_to_string(&cert_path).map_err(|_| {
                 AppError::Certificate("YubiKey certificate could not be read".into())
             })?;
@@ -706,9 +738,9 @@ fn run_ykman(args: &[&str]) -> AppResult<std::process::Output> {
     use std::time::{Duration, Instant};
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     let executable = find_ykman();
-    if !executable.is_absolute() {
+    if !executable.is_absolute() || !executable.is_file() {
         return Err(AppError::Certificate(
-            "Install YubiKey Manager CLI in Program Files before enrollment".into(),
+            "Install YubiKey Manager CLI under Program Files/Yubico/YubiKey Manager CLI.".into(),
         ));
     }
     let ykman_data = tempfile::Builder::new()
@@ -788,7 +820,7 @@ fn redact_ykman_args(args: &[&str]) -> String {
 
 #[cfg(windows)]
 fn find_ykman() -> std::path::PathBuf {
-    let default = std::path::PathBuf::from("ykman.exe");
+    let default = std::path::PathBuf::new();
     if let Some(program_files) = std::env::var_os("ProgramFiles") {
         let candidate = std::path::PathBuf::from(program_files)
             .join("Yubico")
@@ -1200,17 +1232,7 @@ fn path_text(path: &std::path::Path) -> AppResult<&str> {
 }
 
 fn command_error(prefix: &str, output: &std::process::Output) -> String {
-    let detail = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stderr),
-        String::from_utf8_lossy(&output.stdout)
-    );
-    let safe = crate::redaction::redact(detail.trim());
-    if safe.is_empty() {
-        prefix.into()
-    } else {
-        format!("{prefix}: {}", safe.chars().take(240).collect::<String>())
-    }
+    format!("{prefix} (exit {}).", output.status.code().unwrap_or(-1))
 }
 
 #[cfg(windows)]
@@ -1257,8 +1279,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recovery_requires_the_reviewed_slot_state() {
+        let mut slot = YubiKeySlotCertificate {
+            slot: "9a".into(),
+            label: String::new(),
+            ssh_public_key: None,
+            has_private_key: true,
+            key_algorithm: None,
+            pin_policy: None,
+            touch_policy: None,
+            certificate: None,
+        };
+        assert!(slot_matches(&slot, None, true));
+        assert!(!slot_matches(&slot, None, false));
+        assert!(!slot_matches(&slot, Some("old"), true));
+        slot.certificate = Some(PersonalCertificate {
+            thumbprint: "old".into(),
+            serial_number: String::new(),
+            subject: String::new(),
+            issuer: String::new(),
+            simple_name: String::new(),
+            dns_names: vec![],
+            email_names: vec![],
+            not_before: String::new(),
+            not_after: String::new(),
+            has_private_key: true,
+            eku_oids: vec![],
+        });
+        assert!(!slot_matches(&slot, None, true));
+        assert!(!slot_matches(&slot, Some("changed"), true));
+        assert!(slot_matches(&slot, Some("old"), true));
+    }
+
+    #[test]
     fn card_errors_do_not_suggest_retry_for_a_blocked_pin() {
-        for (code, expected) in [(9,"Multiple"),(10,"blocked"),(11,"No YubiKey"),(12,"removed"),(13,"PIN rejected"),(14,"Unsupported"),(15,"PIV is unavailable"),(16,"Management key"),(19,"One attempt"),(20,"Two attempts")] {
+        for (code, expected) in [
+            (9, "Multiple"),
+            (10, "blocked"),
+            (11, "No YubiKey"),
+            (12, "removed"),
+            (13, "PIN rejected"),
+            (14, "Unsupported"),
+            (15, "PIV is unavailable"),
+            (16, "Management key"),
+            (19, "One attempt"),
+            (20, "Two attempts"),
+        ] {
             assert!(piv_error(Some(code)).contains(expected));
         }
         assert_eq!(piv_error(None), piv_error(Some(900)));

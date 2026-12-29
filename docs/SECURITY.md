@@ -33,3 +33,9 @@
 
 Report vulnerabilities privately to the repository owner. Do not include tokens,
 private keys, full CSRs, or identity claims in reports.
+
+## Windows PIV recovery and diagnostics
+
+The native helper prompts on the user's desktop. Protect the workstation and treat unexpected prompts as reasons to cancel. The CLI is limited to inventory and requires an absolute installation path. Certificate command failures report operation and exit code. Avoid collecting process dumps, raw command output, PINs, CSRs or session data in support tickets.
+
+Enrollment checks the expected certificate thumbprint and key presence before CSR generation and again before import. The helper checks the certificate public key against the live slot before writing. Inventory and import are separate operations. Keep a single card connected throughout and avoid concurrent writes. A key-only slot has no certificate fingerprint to identify its prior owner. See [recovery steps](OPERATIONS.md).

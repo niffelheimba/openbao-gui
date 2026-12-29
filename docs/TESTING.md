@@ -1,6 +1,6 @@
 # Test and release gates
 
-## Automated on every change
+## Automated checks and release gates
 
 - Rust unit tests for configuration, URL construction, error redaction, and input
   injection boundaries
@@ -90,7 +90,7 @@ Alice/Bob denial, and authentication to a loopback mTLS service. Production
 OpenBao/Kanidm, interrupted-issuance, clean-VM, and installer-ceremony checks
 remain manual release gates.
 
-## Milestone 5 — Microsoft Office
+## Optional milestone 5 — Microsoft Office
 
 Use a separate role and key with digitalSignature/contentCommitment and Microsoft
 Document Signing EKU `1.3.6.1.4.1.311.10.3.12`. Sign a Word document and validate
@@ -101,7 +101,7 @@ Client-side acceptance must reject a returned Office profile certificate that is
 missing either `digitalSignature`, `contentCommitment`, or the Microsoft Document
 Signing EKU before it is accepted into `CurrentUser\My`.
 
-## Milestone 6 — internal code signing
+## Optional milestone 6 — internal code signing
 
 Use a separate Code Signing role and key. Sign a test executable with SignTool.
 It must verify on an enrolled machine and remain untrusted on a clean machine.
@@ -165,3 +165,11 @@ profile, and uninstall without unexpected trust-store or key-store side effects.
 - Refresh inventory with zero, one and two YubiKeys. Check recovery guidance after removal. Use a dedicated pre-blocked test card for blocked PIN diagnostics. Never exhaust retries on a working card.
 - Check that the Windows agent lists the 9a public key. Try the SSH check with the agent unavailable and with an unrelated key. Expect failure before connecting.
 - With two trusted test hosts, verify rejection of an unknown host key and that a first-host failure skips the second. With both hosts enrolled, verify two separate public-key logins in server logs and no remote command. Compare a fresh agent session to a repeat run. Record observed PIN requests separately from touches.
+
+## Recovery and release regression checks
+
+Run ./scripts/test-release-guards.ps1 in a Windows checkout. It rejects skipped tests, skipped checksums, missing or modified installer artifacts, unconfigured deployments and placeholder roots. The assertions use temporary fixtures. Run the deployment guard separately against the intended configuration.
+
+In a disposable environment interrupt enrollment before signing, after the issuer accepts the CSR, and after import. Restart and compare slot state to the [recovery table](OPERATIONS.md). Test an unrelated occupied card and a failed inventory command. Confirm no second CSR is sent on an inventory error, and no private key is replaced. Record all outstanding serials for issuer cleanup.
+
+Review all five desktop views at 100% and 150% scaling, keyboard-only navigation, high contrast, disconnected card, key-only slot and expired login. Test cancellation and verify error messages contain no command output. Automated DOM checks cover navigation, recovery controls and simulated agent failures. Physical card behavior, accessibility and installer acceptance need a Windows pilot.

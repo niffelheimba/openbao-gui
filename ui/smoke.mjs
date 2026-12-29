@@ -63,6 +63,7 @@ const replies = {
       hasPrivateKey: true,
       sshPublicKey: "ecdsa-sha2-nistp256 AQID",
     },
+    { slot: "9c", label: "Signature", hasPrivateKey: true, certificate: null },
   ],
   list_certificate_status: [{ profileId: "test", certificates: [cert] }],
 };
@@ -150,6 +151,19 @@ for (const [title, expected] of [
         (b) => b.disabled && b.textContent.includes("Reuse key on 9a"),
       ),
     );
+  }
+  if (title === "YubiKey") {
+    const slot = document.querySelector("select");
+    slot.value = "9c";
+    slot.dispatchEvent(new win.Event("change", { bubbles: true }));
+    await pause();
+    assert.match(document.body.textContent, /Interrupted enrollment/);
+    assert.ok(
+      [...document.querySelectorAll("button")].some((b) =>
+        b.textContent.includes("Resume · Reuse key on 9c"),
+      ),
+    );
+    assert.ok(document.querySelectorAll("select")[1].matches(":disabled"));
   }
   if (title === "Settings")
     assert.ok(

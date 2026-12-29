@@ -20,6 +20,15 @@ foreach ($root in @($config.roots)) {
     if ($root.pem -match 'REPLACE_WITH' -or $root.sha256 -match 'REPLACE_WITH') {
         throw "Root '$($root.id)' still contains placeholder material."
     }
+    $der = [Convert]::FromBase64String(($root.pem -replace '-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s',''))
+    $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($der)
+    $digest = [Security.Cryptography.SHA256]::Create()
+    try {
+        $actual = [BitConverter]::ToString($digest.ComputeHash($cert.RawData)).Replace('-','').ToLowerInvariant()
+        if ($actual -cne $root.sha256 -or $cert.NotAfter -le (Get-Date) -or $cert.NotBefore -gt (Get-Date)) {
+            throw "Root fingerprint mismatch or invalid validity period."
+        }
+    } finally { $cert.Dispose(); $digest.Dispose() }
     if ($root.sha256 -notmatch '^[0-9a-f]{64}$') {
         throw "Root '$($root.id)' must have a lowercase SHA-256 fingerprint."
     }

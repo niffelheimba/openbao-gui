@@ -141,7 +141,17 @@ function App() {
     if (
       !confirm(
         existing
-          ? "Reuse the key in " + target + " and replace its certificate?"
+          ? existing.certificate
+            ? "Reuse the key in " +
+              target +
+              " and replace certificate " +
+              existing.certificate.serialNumber +
+              "?"
+            : "Resume with the existing key in " +
+              target +
+              " for " +
+              profile.label +
+              "? This sends a new request. Check OpenBao for an earlier issuance first."
           : "Generate a new " +
               algorithm +
               " key in " +
@@ -155,16 +165,27 @@ function App() {
     )
       return;
     run(async () => {
-      const out = await invoke("issue_yubikey_certificate", {
-        request: {
-          profileId: profile.id,
-          slot: target,
-          algorithm,
-          pinPolicy,
-          touchPolicy,
-          replaceExisting: !!existing,
-        },
-      });
+      let out;
+      try {
+        out = await invoke("issue_yubikey_certificate", {
+          request: {
+            profileId: profile.id,
+            slot: target,
+            algorithm,
+            pinPolicy,
+            touchPolicy,
+            replaceExisting: !!existing,
+            expectedThumbprint: existing?.certificate?.thumbprint ?? null,
+          },
+        });
+      } catch (error) {
+        return (
+          String(error) +
+          " · Check slot " +
+          target +
+          " after refresh. If a certificate appeared, verify its serial before retrying. If only the key remains, check OpenBao for earlier issuance and resume using that key."
+        );
+      }
       return (
         "Imported " + out.thumbprint + " · " + (out.warnings || []).join(" ")
       );
@@ -414,37 +435,47 @@ function App() {
                   set={selectSlot}
                   items={slots}
                 />
-                <Choice
-                  title="Algorithm"
-                  value={algorithm}
-                  set={algo}
-                  items={[
-                    "eccp256",
-                    "eccp384",
-                    "rsa2048",
-                    "rsa3072",
-                    "rsa4096",
-                  ]}
-                />
-                <Choice
-                  title="PIN policy"
-                  value={pinPolicy}
-                  set={pin}
-                  items={["once", "always", "default", "never"]}
-                />
-                <Choice
-                  title="Touch policy"
-                  value={touchPolicy}
-                  set={touch}
-                  items={["cached", "always", "default", "never"]}
-                />
+                <fieldset
+                  disabled={
+                    !chosen || chosen.hasPrivateKey || !!chosen.certificate
+                  }
+                  className="col-span-2 grid grid-cols-2 gap-3"
+                >
+                  <legend className="mb-2 text-sm font-medium">
+                    New key settings
+                  </legend>
+                  <Choice
+                    title="Algorithm"
+                    value={algorithm}
+                    set={algo}
+                    items={[
+                      "eccp256",
+                      "eccp384",
+                      "rsa2048",
+                      "rsa3072",
+                      "rsa4096",
+                    ]}
+                  />
+                  <Choice
+                    title="PIN policy"
+                    value={pinPolicy}
+                    set={pin}
+                    items={["once", "always", "default", "never"]}
+                  />
+                  <Choice
+                    title="Touch policy"
+                    value={touchPolicy}
+                    set={touch}
+                    items={["cached", "always", "default", "never"]}
+                  />
+                </fieldset>
               </div>
               {slot !== "9a" && (
                 <p role="alert">
                   Use 9a for browser authentication and SSH export.
                 </p>
               )}
-              {pinPolicy === "never" && (
+              {!chosen?.hasPrivateKey && pinPolicy === "never" && (
                 <p role="alert">This permits use without PIN verification.</p>
               )}
               {chosen && (chosen.hasPrivateKey || chosen.certificate) && (
@@ -454,10 +485,14 @@ function App() {
                 </p>
               )}
               {chosen?.hasPrivateKey && !chosen.certificate && (
-                <p>
-                  Key only. Verify the card and slot before resuming with this
-                  existing key. Algorithm, PIN and touch settings apply only to
-                  new keys.
+                <p
+                  role="alert"
+                  className="rounded-md border border-amber-500/50 p-3 text-sm"
+                >
+                  Interrupted enrollment or key-only slot. Check OpenBao for a
+                  certificate already issued before retrying. Verify the card
+                  and slot before resuming with this existing key. Algorithm,
+                  PIN and touch settings apply only to new keys.
                 </p>
               )}
               {profiles.map((p) => (
@@ -470,7 +505,9 @@ function App() {
                       request(p, chosen?.hasPrivateKey ? chosen : null)
                     }
                   >
-                    {chosen?.hasPrivateKey ? "Reuse key on " : "Request on "}
+                    {chosen?.hasPrivateKey
+                      ? "Resume · Reuse key on "
+                      : "Request on "}
                     {slot}
                   </Button>
                 </article>

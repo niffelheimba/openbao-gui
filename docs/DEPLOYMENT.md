@@ -351,44 +351,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -Mode Release
 ```
 
-Release mode runs `scripts/assert-release-config.ps1`, Rust formatting checks,
-the offline Rust test suite, the Tauri NSIS build, and checksum generation.
-Upload both artifacts over already trusted HTTPS. Send the SHA-256 over a
-different trusted channel and have the user compare it before bypassing
-SmartScreen.
+See [release checks and recovery](OPERATIONS.md). The tag workflow creates a draft for manual review. Keep the installer, SHA-256 and CycloneDX inventory together. Uninstall leaves enrolled roots and personal certificates in place.
 
-Before creating a `v*` tag, run `scripts/assert-release-config.ps1`. The tagged
-release workflow runs the same guard and refuses to publish placeholder builds.
+## 6. YubiKey PIV
 
-Clicking **Run anyway** provides no publisher authentication. An unsigned build
-must never describe itself as signed or verified.
-
-Uninstalling intentionally leaves enrolled roots and personal certificates in
-place. Users can remove a configured root explicitly in the application before
-uninstalling.
-
-## 6. Hardware-backed keys with YubiKey PIV
-
-YubiKey support is planned after the v1 software-key release. Treat it as a
-separate certificate profile family, not as a transparent replacement for the
-Current User CNG profile.
-
-Recommended direction:
-
-- require YubiKey Manager CLI (`ykman`) or a native PIV library as an external
-  prerequisite for the first hardware-key milestone;
-- do not bundle `ykman` in the application installer until updater, provenance,
-  and licensing/release verification are designed;
-- generate the key inside a selected PIV slot, create the CSR from that slot,
-  send the CSR to OpenBao, then import the returned certificate back into the
-  same slot;
-- prefer a dedicated mTLS slot such as `9a` or a documented configurable slot,
-  and never overwrite a slot without an explicit fingerprint/subject preview;
-- optionally collect and submit YubiKey PIV attestation later, so OpenBao can
-  distinguish keys genuinely generated on-device from imported private keys.
-
-The CLI shape is viable: Yubico documents `ykman piv keys generate` as generating
-the private key on the YubiKey, `ykman piv certificates request` as creating a CSR
-from an existing slot key, `ykman piv certificates import` for placing the signed
-certificate into the slot, and `ykman piv keys attest` for proof that a key was
-generated on the YubiKey.
+Use the Windows desktop app with one metadata-capable YubiKey, the bundled native helper and YubiKey Manager CLI installed under Program Files. The CLI inventories slots. The SDK handles signing, key generation and certificate import. Choose slot 9a and P-256 for SSH export. The Windows SSH agent must expose the matching key separately. Use the native Kanidm profile to register it. See the [operator walkthrough](../README.md) for enrollment and testing.

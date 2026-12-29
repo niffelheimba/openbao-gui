@@ -1,10 +1,10 @@
 mod api;
 mod certificates;
-#[cfg(windows)]
-mod ssh_probe;
 mod config;
 mod error;
 mod redaction;
+#[cfg(windows)]
+mod ssh_probe;
 mod state;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -564,7 +564,10 @@ struct YubiKeyIssueRequest {
     pin_policy: String,
     touch_policy: String,
     replace_existing: bool,
+    expected_thumbprint: Option<String>,
 }
+
+static CARD_WRITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tauri::command]
 async fn issue_yubikey_certificate(
@@ -616,11 +619,16 @@ async fn issue_yubikey_certificate(
         pin_policy: request.pin_policy,
         touch_policy: request.touch_policy,
     };
+    let _guard = CARD_WRITE
+        .try_lock()
+        .map_err(|_| AppError::Certificate("A card operation is already in progress.".into()))?;
+    let expected = request.expected_thumbprint;
     let csr_profile = profile.clone();
     let csr_identity = identity.clone();
     let replace_existing = request.replace_existing;
-    let (csr_pem, directory, generated_new_key, yubikey_request) =
+    let (csr_pem, directory, generated_new_key, yubikey_request, expected) =
         tokio::task::spawn_blocking(move || {
+            certificates::check_slot(&yubikey_request.slot, expected.as_deref(), replace_existing)?;
             certificates::generate_yubikey_csr(
                 &csr_profile,
                 &csr_identity,
@@ -628,7 +636,7 @@ async fn issue_yubikey_certificate(
                 replace_existing,
             )
             .map(|(csr, directory, generated_new_key)| {
-                (csr, directory, generated_new_key, yubikey_request)
+                (csr, directory, generated_new_key, yubikey_request, expected)
             })
         })
         .await
@@ -669,6 +677,7 @@ async fn issue_yubikey_certificate(
         .collect::<Vec<_>>();
     let certificate = signed.certificate;
     tokio::task::spawn_blocking(move || {
+        certificates::check_slot(&yubikey_request.slot, expected.as_deref(), true)?;
         certificates::import_yubikey_certificate(
             &yubikey_request,
             directory,
@@ -716,6 +725,9 @@ async fn remove_yubikey_certificate(
     request: RemoveYubiKeyCertificateRequest,
     state: tauri::State<'_, AppState>,
 ) -> AppResult<()> {
+    let _guard = CARD_WRITE
+        .try_lock()
+        .map_err(|_| AppError::Certificate("A card operation is already in progress.".into()))?;
     let pki_mount = infer_certificate_pki_mount(&state.config, request.pki_mount.as_deref())?;
     let token = with_active_session(&state, |session| {
         Ok(SecretString::from(session.token.expose_secret().to_owned()))
@@ -732,9 +744,11 @@ async fn remove_yubikey_certificate(
         pin_policy: "once".into(),
         touch_policy: "cached".into(),
     };
-    tokio::task::spawn_blocking(move || certificates::delete_yubikey_certificate(&yubikey_request, &serial_number))
-        .await
-        .map_err(|_| AppError::Internal)?
+    tokio::task::spawn_blocking(move || {
+        certificates::delete_yubikey_certificate(&yubikey_request, &serial_number)
+    })
+    .await
+    .map_err(|_| AppError::Internal)?
 }
 
 fn infer_certificate_pki_mount(

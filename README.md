@@ -6,15 +6,15 @@ user certificates from OpenBao after Kanidm OIDC authentication.
 The client is intentionally narrow:
 
 - Windows 10/11 x64, per-user installation
-- Tauri 2 with a Rust backend and dependency-free HTML/CSS/JavaScript UI
+- Tauri 2 with a Rust backend and React, TypeScript, shadcn/ui and Tailwind
 - direct OpenBao HTTP API access (no `bao.exe`)
 - Current User `Root` and `My` certificate stores
 - in-memory OpenBao sessions
-- locally generated, non-exportable RSA-3072 CNG keys
+- local RSA-3072 CNG keys and hardware-backed YubiKey PIV keys
 - per-user OpenBao endpoint/auth settings, constrained to HTTPS and the embedded
   trust policy
 
-The checked-in deployment file is deliberately unconfigured. See
+Review the embedded endpoint, profiles and root fingerprints in src-tauri/resources/deployment.json. See
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) before building an installer.
 
 ## Development
@@ -57,12 +57,11 @@ An unsigned installer is not authenticated by clicking **Run anyway**. Send the
 generated SHA-256 to users over a separate trusted channel and require them to
 compare it before running the installer.
 
-Tags matching `v*` run the release workflow. It refuses to publish while the
-embedded deployment remains unconfigured or contains placeholder trust material.
+Version tags trigger the draft workflow on compatible runners. Review the deployment and complete the release checklist before distributing any installer.
 
 ## Current implementation status
 
-- Tray shell and minimal status UI
+- Windows tray and React/shadcn desktop views for certificates, PIV, SSH, trust and settings
 - Strict embedded deployment configuration validation
 - Root CA inspection, idempotent Current User installation, and explicit removal
 - OpenBao direct-callback OIDC start/poll/cancel/logout flow
@@ -147,3 +146,11 @@ commands remain native. Test with a spare physical card before adoption.
 The YubiKey inventory checks for one connected device and an available PIV application. It checks for a blocked PIN where firmware supports retry metadata. Stop after a rejected PIN and verify your recovery procedure before trying again.
 
 Under **SSH keys → Test SSH access**, enter your Unix username and two distinct trusted hostnames or IPv4 addresses. The Windows OpenSSH agent must list the slot 9a P-256 key. The test uses port 22 and existing known_hosts entries, bypasses SSH configuration and private key files, and disconnects after authentication. A failed first login skips the second host. Count PIN prompts separately from touches and record the result on screen. Agent caching can change between runs.
+
+## Recovery, release and roadmap
+
+For a key-only slot, check the issuer before using **Resume**. The app reuses the private key and sends a new request. See [interruption scenarios and release checks](docs/OPERATIONS.md), [deployment](docs/DEPLOYMENT.md), [security](docs/SECURITY.md) and [pilot tests](docs/TESTING.md).
+
+The Windows preview includes PIV enrollment and renewal, key-only recovery, public SSH export and a two-host agent test. Hardware and release acceptance remain pending. The tag workflow is defined under .github/workflows. Confirm a compatible runner on your forge before relying on it.
+
+Optional roadmap items include Office and internal code-signing pilots, PIV attestation, automated updates and a portal shortcut for public-key management. The native Kanidm profile remains the registration path. Each optional profile needs its own acceptance tests before rollout.

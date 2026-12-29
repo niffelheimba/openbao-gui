@@ -35,6 +35,9 @@ function Invoke-Checked {
     }
 }
 
+if ($Mode -eq "Release" -and ($SkipTests -or $SkipChecksum)) {
+    throw "Release requires both tests and checksums."
+}
 $workspace = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 Push-Location $workspace
 try {
@@ -82,7 +85,24 @@ try {
         Write-Warning "Skipping tests by request."
     }
 
-    Invoke-Checked -FilePath $cargo -Arguments @("tauri", "build", "--bundles", "nsis")
+    if ($Mode -eq "Release") {
+        Invoke-Checked $cargo @("audit")
+        Invoke-Checked "pnpm" @("--dir", "ui", "audit", "--audit-level", "high")
+        $report = dotnet list native-piv package --vulnerable --include-transitive --format json --output-version 1
+        if ($LASTEXITCODE) { throw "NuGet audit failed." }
+        $audit = ($report -join [Environment]::NewLine) | ConvertFrom-Json
+        if (!$audit.projects -or $audit.logs -or $audit.projects.frameworks.topLevelPackages -or $audit.projects.frameworks.transitivePackages) {
+            throw "NuGet audit incomplete or vulnerable dependencies detected."
+        }
+        if (git diff --name-only HEAD -- Cargo.lock ui/pnpm-lock.yaml native-piv/packages.lock.json) { throw "Dependency locks changed." }
+    }
+    $previousOffline = $env:CARGO_NET_OFFLINE
+    if (!$Online) { $env:CARGO_NET_OFFLINE = "true" }
+    try {
+        Invoke-Checked -FilePath $cargo -Arguments @("tauri", "build", "--bundles", "nsis", "--", "--locked")
+    } finally {
+        $env:CARGO_NET_OFFLINE = $previousOffline
+    }
 
     if (-not $SkipChecksum) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\write-checksums.ps1"
@@ -92,6 +112,9 @@ try {
     }
 
     $bundleDirectory = Join-Path $workspace "target\release\bundle\nsis"
+    if ($Mode -eq "Release") {
+        & ./scripts/verify-candidate.ps1 -BundleDirectory $bundleDirectory
+    }
     Write-Host ""
     Write-Host "Installer artifacts:"
     Get-ChildItem -LiteralPath $bundleDirectory -File |
