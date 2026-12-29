@@ -558,8 +558,6 @@ async fn issue_certificate(
 struct YubiKeyIssueRequest {
     profile_id: String,
     slot: String,
-    pin: String,
-    management_key: Option<String>,
     algorithm: String,
     pin_policy: String,
     touch_policy: String,
@@ -612,8 +610,6 @@ async fn issue_yubikey_certificate(
 
     let yubikey_request = YubiKeyRequest {
         slot: request.slot,
-        pin: request.pin,
-        management_key: request.management_key,
         algorithm: request.algorithm,
         pin_policy: request.pin_policy,
         touch_policy: request.touch_policy,
@@ -711,8 +707,6 @@ struct RemoveYubiKeyCertificateRequest {
     slot: String,
     serial_number: String,
     pki_mount: Option<String>,
-    pin: String,
-    management_key: Option<String>,
 }
 
 #[tauri::command]
@@ -732,8 +726,6 @@ async fn remove_yubikey_certificate(
         .await?;
     let yubikey_request = YubiKeyRequest {
         slot: request.slot,
-        pin: request.pin,
-        management_key: request.management_key,
         algorithm: "rsa2048".into(),
         pin_policy: "once".into(),
         touch_policy: "cached".into(),

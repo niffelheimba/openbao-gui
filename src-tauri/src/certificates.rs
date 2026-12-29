@@ -61,6 +61,7 @@ pub struct ProfileCertificateStatus {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YubiKeySlotCertificate {
+    pub ssh_public_key: Option<String>,
     pub slot: String,
     pub label: String,
     pub has_private_key: bool,
@@ -72,14 +73,10 @@ pub struct YubiKeySlotCertificate {
 
 pub struct YubiKeyRequest {
     pub slot: String,
-    pub pin: String,
-    pub management_key: Option<String>,
     pub algorithm: String,
     pub pin_policy: String,
     pub touch_policy: String,
 }
-
-const DEFAULT_YUBIKEY_MANAGEMENT_KEY: &str = "010203040506070801020304050607080102030405060708";
 
 pub struct PendingRequest {
     pub csr_pem: String,
@@ -258,8 +255,6 @@ pub fn generate_yubikey_csr(
             "keys",
             "export",
             "--verify",
-            "--pin",
-            &request.pin,
             &request.slot,
             path_text(&public_key_path)?,
         ])?;
@@ -281,12 +276,6 @@ pub fn generate_yubikey_csr(
             "--touch-policy",
             &request.touch_policy,
         ];
-        generate_args.push("--management-key");
-        generate_args.push(yubikey_management_key(request));
-        if !request.pin.is_empty() {
-            generate_args.push("--pin");
-            generate_args.push(&request.pin);
-        }
         generate_args.push(&request.slot);
         generate_args.push(path_text(&public_key_path)?);
         let output = run_ykman(&generate_args)?;
@@ -298,45 +287,26 @@ pub fn generate_yubikey_csr(
         }
     }
 
-    let output = match run_ykman(&[
+    let output = run_ykman(&[
         "piv",
         "certificates",
         "request",
-        "--pin",
-        &request.pin,
         "--subject",
         &subject,
         &request.slot,
         path_text(&public_key_path)?,
         path_text(&csr_path)?,
-    ]) {
-        Ok(output) => output,
-        Err(error) => {
-            if generated_new_key {
-                let _ = delete_yubikey_key(request);
-            }
-            return Err(error);
-        }
-    };
+    ])?;
     if !output.status.success() {
-        if generated_new_key {
-            let _ = delete_yubikey_key(request);
-        }
         return Err(AppError::Certificate(command_error(
             "YubiKey Manager could not generate a CSR",
             &output,
         )));
     }
     let csr_pem = std::fs::read_to_string(&csr_path).map_err(|_| {
-        if generated_new_key {
-            let _ = delete_yubikey_key(request);
-        }
         AppError::Certificate("YubiKey Manager did not produce a certificate request".into())
     })?;
     if !csr_pem.contains("BEGIN CERTIFICATE REQUEST") {
-        if generated_new_key {
-            let _ = delete_yubikey_key(request);
-        }
         return Err(AppError::Certificate(
             "YubiKey Manager produced an unexpected CSR format".into(),
         ));
@@ -351,39 +321,19 @@ pub fn import_yubikey_certificate(
     certificate_pem: &str,
     chain_pems: &[String],
     policy: AcceptancePolicy<'_>,
-    delete_key_on_failure: bool,
+    _delete_key_on_failure: bool,
 ) -> AppResult<IssuedCertificate> {
     let metadata = validate_issued_certificate(csr_pem, certificate_pem, chain_pems, &policy)
-        .map(|(metadata, _)| metadata)
-        .inspect_err(|_| {
-            if delete_key_on_failure {
-                let _ = delete_yubikey_key(request);
-            }
-        })?;
+        .map(|(metadata, _)| metadata)?;
     let cert_path = directory.path().join("yubikey-certificate.pem");
     std::fs::write(&cert_path, certificate_pem).map_err(|_| {
-        if delete_key_on_failure {
-            let _ = delete_yubikey_key(request);
-        }
         AppError::Certificate("could not stage the signed YubiKey certificate".into())
     })?;
-    let mut args = vec![
-        "piv",
-        "certificates",
-        "import",
-        "--verify",
-        "--pin",
-        &request.pin,
-    ];
-    args.push("--management-key");
-    args.push(yubikey_management_key(request));
+    let mut args = vec!["piv", "certificates", "import", "--verify"];
     args.push(&request.slot);
     args.push(path_text(&cert_path)?);
     let output = run_ykman(&args)?;
     if !output.status.success() {
-        if delete_key_on_failure {
-            let _ = delete_yubikey_key(request);
-        }
         return Err(AppError::Certificate(command_error(
             "YubiKey Manager could not import the signed certificate",
             &output,
@@ -394,9 +344,7 @@ pub fn import_yubikey_certificate(
 
 pub fn delete_yubikey_certificate(request: &YubiKeyRequest) -> AppResult<()> {
     validate_yubikey_request(request)?;
-    let mut args = vec!["piv", "certificates", "delete", "--pin", &request.pin];
-    args.push("--management-key");
-    args.push(yubikey_management_key(request));
+    let mut args = vec!["piv", "certificates", "delete"];
     args.push(&request.slot);
     let output = run_ykman(&args)?;
     if !output.status.success() {
@@ -431,11 +379,6 @@ fn validate_yubikey_request(request: &YubiKeyRequest) -> AppResult<()> {
     if !TOUCH_POLICIES.contains(&request.touch_policy.as_str()) {
         return Err(AppError::Certificate(
             "unsupported YubiKey touch policy".into(),
-        ));
-    }
-    if request.pin.trim().is_empty() {
-        return Err(AppError::Certificate(
-            "YubiKey PIV PIN is required for this operation".into(),
         ));
     }
     Ok(())
@@ -479,15 +422,6 @@ fn yubikey_key_info_from_output(
     }
 }
 
-fn delete_yubikey_key(request: &YubiKeyRequest) -> AppResult<()> {
-    let mut args = vec!["piv", "keys", "delete", "--pin", &request.pin];
-    args.push("--management-key");
-    args.push(yubikey_management_key(request));
-    args.push(&request.slot);
-    let _ = run_ykman(&args)?;
-    Ok(())
-}
-
 #[derive(Clone, Debug, Default)]
 struct YubiKeyKeyInfo {
     algorithm: Option<String>,
@@ -516,13 +450,28 @@ fn parse_yubikey_key_info(text: &str) -> YubiKeyKeyInfo {
     info
 }
 
-fn yubikey_management_key(request: &YubiKeyRequest) -> &str {
-    request
-        .management_key
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(DEFAULT_YUBIKEY_MANAGEMENT_KEY)
+fn ssh_from_piv(pem: &str) -> Option<String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let der = ::pem::parse(pem).ok()?;
+    let (_, cert) = X509Certificate::from_der(der.contents()).ok()?;
+    let spki = cert.public_key();
+    let params = spki.algorithm.parameters.as_ref()?.as_oid().ok()?;
+    if spki.algorithm.algorithm.to_id_string() != "1.2.840.10045.2.1"
+        || params.to_id_string() != "1.2.840.10045.3.1.7"
+    {
+        return None;
+    }
+    let point = spki.subject_public_key.data.as_ref();
+    if point.len() != 65 || point[0] != 4 {
+        return None;
+    }
+    let algorithm = "ecdsa-sha2-nistp256";
+    let mut blob = Vec::new();
+    for part in [algorithm.as_bytes(), b"nistp256", point] {
+        blob.extend_from_slice(&(part.len() as u32).to_be_bytes());
+        blob.extend_from_slice(part);
+    }
+    Some(format!("{algorithm} {}", STANDARD.encode(blob)))
 }
 
 pub fn list_yubikey_certificates() -> AppResult<Vec<YubiKeySlotCertificate>> {
@@ -547,15 +496,20 @@ pub fn list_yubikey_certificates() -> AppResult<Vec<YubiKeySlotCertificate>> {
             slot,
             path_text(&cert_path)?,
         ])?;
+        let mut ssh_public_key = None;
         let certificate = if output.status.success() && cert_path.exists() {
             let pem = std::fs::read_to_string(&cert_path).map_err(|_| {
                 AppError::Certificate("YubiKey certificate could not be read".into())
             })?;
+            if has_private_key && *slot == "9a" {
+                ssh_public_key = ssh_from_piv(&pem);
+            }
             Some(personal_certificate_from_pem(&pem, has_private_key)?)
         } else {
             None
         };
         results.push(YubiKeySlotCertificate {
+            ssh_public_key,
             slot: (*slot).to_owned(),
             label: (*label).to_owned(),
             has_private_key,
@@ -755,6 +709,11 @@ fn run_ykman(args: &[&str]) -> AppResult<std::process::Output> {
     use std::time::{Duration, Instant};
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     let executable = find_ykman();
+    if !executable.is_absolute() {
+        return Err(AppError::Certificate(
+            "Install YubiKey Manager CLI in Program Files before enrollment".into(),
+        ));
+    }
     let ykman_data = tempfile::Builder::new()
         .prefix("openbao-ykman-")
         .tempdir()
@@ -763,6 +722,27 @@ fn run_ykman(args: &[&str]) -> AppResult<std::process::Output> {
                 "could not create a private YubiKey Manager work directory".into(),
             )
         })?;
+    // Keep interactive credentials entirely in ykman's own console.
+    if matches!(
+        args.get(2),
+        Some(&"generate" | &"request" | &"import" | &"delete")
+    ) || args.contains(&"--verify")
+    {
+        return Command::new(&executable)
+            .args(args)
+            .env("XDG_DATA_HOME", ykman_data.path())
+            .env("XDG_CACHE_HOME", ykman_data.path())
+            .creation_flags(0x00000010) // CREATE_NEW_CONSOLE
+            .status()
+            .map(|status| std::process::Output {
+                status,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            })
+            .map_err(|_| {
+                AppError::Certificate("Could not start interactive YubiKey Manager".into())
+            });
+    }
     let mut child = Command::new(&executable)
         .args(args)
         .env("XDG_DATA_HOME", ykman_data.path())

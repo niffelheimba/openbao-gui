@@ -28,8 +28,6 @@ const els = {
   yubikeyAlgorithm: document.querySelector("#yubikey-algorithm"),
   yubikeyPinPolicy: document.querySelector("#yubikey-pin-policy"),
   yubikeyTouchPolicy: document.querySelector("#yubikey-touch-policy"),
-  yubikeyPin: document.querySelector("#yubikey-pin"),
-  yubikeyManagementKey: document.querySelector("#yubikey-management-key"),
 };
 
 let status;
@@ -383,8 +381,10 @@ async function refreshInstalledCertificates() {
 }
 
 async function refreshYubiKeyCertificates() {
+  document.dispatchEvent(new CustomEvent("piv-inventory", {detail: ""}));
   try {
     yubiKeySlots = await invoke("list_yubikey_certificates");
+    document.dispatchEvent(new CustomEvent("piv-inventory", {detail: yubiKeySlots.find(s => s.slot === "9a")?.sshPublicKey || ""}));
     els.yubikeyCertificates.innerHTML = yubiKeySlots.length ? yubiKeySlots.map(slot => {
       const certificate = slot.certificate;
       const managed = certificate ? configuredProfileLabel(certificate) : "";
@@ -438,11 +438,6 @@ async function refreshYubiKeyCertificates() {
       await requestYubiKeyCertificate(button.dataset.yubikeyRerequest, button.dataset.yubikeySlotRenew, true, button);
     }));
     document.querySelectorAll("[data-remove-yubikey-cert]").forEach(button => button.addEventListener("click", async () => {
-      if (!els.yubikeyPin.value) {
-        showMessage("Enter the YubiKey PIV PIN before removing a YubiKey certificate.", "error");
-        els.yubikeyPin.focus();
-        return;
-      }
       if (!status?.session) {
         showMessage("Sign in before removing OpenBao-issued certificates so the app can revoke them first.", "error");
         return;
@@ -459,8 +454,6 @@ async function refreshYubiKeyCertificates() {
             slot: button.dataset.removeYubikeyCert,
             serialNumber: button.dataset.removeYubikeySerial,
             pkiMount: button.dataset.removeYubikeyMount,
-            pin: els.yubikeyPin.value,
-            managementKey: els.yubikeyManagementKey.value || null,
           }
         });
         showMessage("Certificate revoked in OpenBao and removed from the YubiKey slot. The private key remains in the slot.");
@@ -559,11 +552,6 @@ function renderYubiKeyProfiles() {
 }
 
 async function requestYubiKeyCertificate(profileId, slot, replaceExisting, button) {
-  if (!els.yubikeyPin.value) {
-    showMessage("Enter the YubiKey PIV PIN before requesting a YubiKey certificate.", "error");
-    els.yubikeyPin.focus();
-    return;
-  }
   const prompt = replaceExisting
     ? `Re-request this certificate using the existing key on YubiKey PIV slot ${slot}?`
     : `Generate a new key on YubiKey PIV slot ${slot} and request this certificate?\n\nThis build will not overwrite an existing YubiKey key or certificate unless you use Re-request for an expired YubiKey certificate.`;
@@ -580,8 +568,6 @@ async function requestYubiKeyCertificate(profileId, slot, replaceExisting, butto
       request: {
         profileId,
         slot,
-        pin: els.yubikeyPin.value,
-        managementKey: els.yubikeyManagementKey.value || null,
         algorithm: els.yubikeyAlgorithm.value,
         pinPolicy: els.yubikeyPinPolicy.value,
         touchPolicy: els.yubikeyTouchPolicy.value,
@@ -590,8 +576,6 @@ async function requestYubiKeyCertificate(profileId, slot, replaceExisting, butto
     });
     const warning = result.warnings?.length ? ` ${result.warnings.join(" ")}` : "";
     showMessage(`Imported YubiKey certificate ${result.thumbprint}; expires ${result.notAfter}.${warning}`);
-    els.yubikeyPin.value = "";
-    els.yubikeyManagementKey.value = "";
     await refreshInstalledCertificates();
     await refreshYubiKeyCertificates();
   } catch (error) {

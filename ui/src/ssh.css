@@ -1,0 +1,14 @@
+@import "tailwindcss/theme.css";
+@import "tailwindcss/utilities.css" source(none);
+@source "./ssh.tsx";
+@source "./components/ui/button.tsx";
+@theme inline {
+ --color-primary: var(--ssh-primary);
+ --color-primary-foreground:var(--ssh-on-primary);
+ --color-muted-foreground:var(--ssh-muted);
+ --color-border:var(--ssh-border);
+}
+#ssh-access {--ssh-primary:#171717;--ssh-on-primary:#fafafa;--ssh-muted:#666;--ssh-border:#e5e5e5;font-family:system-ui,sans-serif;}
+@media (prefers-color-scheme:dark){#ssh-access{--ssh-primary:#fafafa;--ssh-on-primary:#171717;--ssh-muted:#aaa;--ssh-border:#404040;}}
+#ssh-access button {background:var(--ssh-primary);color:var(--ssh-on-primary);border:0;}
+#ssh-access article {border:1px solid var(--ssh-border);border-radius:12px;padding:16px;margin-block:14px}

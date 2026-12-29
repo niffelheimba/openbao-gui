@@ -110,3 +110,24 @@ certificate afterward:
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/Stop-MtlsTestSite.ps1
 ```
+
+## PIV enrollment and SSH registration
+
+Install the official YubiKey Manager CLI in Program Files/Yubico/YubiKey Manager CLI.
+This build prompts in separate interactive ykman consoles. Do not put PINs
+or management keys in the webview, command arguments or support tickets.
+Cancel with Ctrl+C. A failure after generation deliberately preserves the key.
+Inspect the slot before retrying. Do not clear an occupied slot to retry.
+
+After refreshing a P-256 certificate in slot 9a, compare the displayed SSH
+fingerprint against your SSH agent. Copy the public key to My account / SSH
+keys in the dashboard and verify its fingerprint before confirming. This
+exports certificate public data only. It does not attest hardware origin or
+configure a Windows SSH agent. Test both hosts with file fallback disabled.
+Retain the public key for removal. Remove SSH authorization separately before
+discarding the card or replacing the key. Revoking mTLS alone leaves SSH active.
+
+Rebuild the embedded SSH panel from ui/ with pnpm install --frozen-lockfile
+and pnpm build. Commit src/ssh-ui alongside the source. This panel uses the
+dashboard shadcn Button and theme. The existing tray and certificate forms
+remain in src/app.js. Hardware prompts require a physical Windows pilot.
