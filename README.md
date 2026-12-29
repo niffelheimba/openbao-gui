@@ -142,3 +142,8 @@ from PowerShell before Cargo tests or packaging. It publishes the Windows x64
 helper, builds the shadcn UI into src/assets and runs a mocked five-tab smoke
 test. Commit the two bundled assets with renderer changes. The tray and Tauri
 commands remain native. Test with a spare physical card before adoption.
+### Windows card diagnostics and SSH check
+
+The YubiKey inventory checks for one connected device and an available PIV application. It checks for a blocked PIN where firmware supports retry metadata. Stop after a rejected PIN and verify your recovery procedure before trying again.
+
+Under **SSH keys → Test SSH access**, enter your Unix username and two distinct trusted hostnames or IPv4 addresses. The Windows OpenSSH agent must list the slot 9a P-256 key. The test uses port 22 and existing known_hosts entries, bypasses SSH configuration and private key files, and disconnects after authentication. A failed first login skips the second host. Count PIN prompts separately from touches and record the result on screen. Agent caching can change between runs.

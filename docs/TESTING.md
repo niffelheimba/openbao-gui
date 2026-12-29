@@ -159,3 +159,9 @@ tested with a sacrificial YubiKey.
 Gate: a non-administrator can install the release candidate, verify the
 out-of-band hash, enroll trust, authenticate, issue the intended certificate
 profile, and uninstall without unexpected trust-store or key-store side effects.
+
+### Windows hardware pilot
+
+- Refresh inventory with zero, one and two YubiKeys. Check recovery guidance after removal. Use a dedicated pre-blocked test card for blocked PIN diagnostics. Never exhaust retries on a working card.
+- Check that the Windows agent lists the 9a public key. Try the SSH check with the agent unavailable and with an unrelated key. Expect failure before connecting.
+- With two trusted test hosts, verify rejection of an unknown host key and that a first-host failure skips the second. With both hosts enrolled, verify two separate public-key logins in server logs and no remote command. Compare a fresh agent session to a repeat run. Record observed PIN requests separately from touches.

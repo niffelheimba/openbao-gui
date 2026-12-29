@@ -25,6 +25,7 @@ for (const k of [
 }
 globalThis.confirm = () => false;
 const calls = [];
+let attempts = 0;
 const cert = {
   thumbprint: "CC",
   subject: "CN=Pilot",
@@ -68,6 +69,21 @@ const replies = {
 window.__TAURI__ = {
   core: {
     invoke: async (name, body) => {
+      if (name === "test_ssh_access") {
+        attempts++;
+        if (
+          body.key !== "ecdsa-sha2-nistp256 AQID" ||
+          body.user !== "pilot" ||
+          body.hosts.join() !== "a.invalid,b.invalid"
+        )
+          throw Error("Unexpected input");
+        if (attempts === 1) throw Error("Agent unavailable");
+        return body.hosts.map((host) => ({
+          host,
+          authenticated: true,
+          detail: "Authenticated",
+        }));
+      }
       calls.push(name);
       if (!(name in replies)) throw Error("Unexpected " + name);
       return replies[name];
@@ -104,6 +120,26 @@ for (const [title, expected] of [
     const expected =
       "SHA256:" + Buffer.from(digest).toString("base64").replace(/=+$/, "");
     assert.ok(document.body.textContent.includes(expected));
+    const user = document.querySelector("input[name=user]");
+    user.value = "pilot";
+    document.querySelector("input[name=first]").value = "a.invalid";
+    document.querySelector("input[name=second]").value = "b.invalid";
+    const submit = async () => {
+      user
+        .closest("form")
+        .dispatchEvent(
+          new win.Event("submit", { cancelable: true, bubbles: true }),
+        );
+      await pause();
+    };
+    await submit();
+    assert.match(document.body.textContent, /Agent unavailable/);
+    await submit();
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "One")
+      .click();
+    await pause();
+    assert.match(document.body.textContent, /One PIN covered/);
     assert.ok(document.body.textContent.includes("Kanidm"));
     assert.doesNotMatch(document.body.textContent, /dashboard|portal/i);
   }

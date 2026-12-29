@@ -1,5 +1,7 @@
 mod api;
 mod certificates;
+#[cfg(windows)]
+mod ssh_probe;
 mod config;
 mod error;
 mod redaction;
@@ -954,6 +956,7 @@ pub fn run() {
             list_all_personal_certificates,
             remove_personal_certificate,
             list_yubikey_certificates,
+            ssh_probe::test_ssh_access,
             remove_yubikey_certificate,
             list_certificate_status,
             issue_yubikey_certificate,

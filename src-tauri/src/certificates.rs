@@ -321,14 +321,30 @@ fn native_piv(args: &[&str]) -> AppResult<()> {
     if result.success() {
         return Ok(());
     }
-    Err(AppError::Certificate(match result.code(){
-        Some(2)=>"PIV operation cancelled. Check card state before retrying.",
-        Some(5)=>"Cannot establish slot state. Check card firmware.",
-        Some(6)=>"Slot contents changed or key mismatch. Refresh before continuing.",
-        Some(9)=>"Attach exactly one YubiKey and retry.",
-        Some(8)=>"A PIV operation is already active.",
-        _=>"PIV operation failed. Check the card and remaining PIN attempts before retrying. A generated key stays on the card.",
-    }.into()))
+    Err(AppError::Certificate(piv_error(result.code()).into()))
+}
+
+fn piv_error(code: Option<i32>) -> &'static str {
+    match code {
+        Some(2) => "PIV operation cancelled. Refresh the slot before retrying.",
+        Some(5) => "Cannot establish slot state. Check PIV metadata support and card firmware.",
+        Some(6) => "Slot contents changed or key mismatch. Refresh before continuing.",
+        Some(7) => "Certificate storage could not be verified. Refresh inventory before retrying.",
+        Some(8) => "Another PIV operation is active. Finish it before continuing.",
+        Some(9) => "Multiple YubiKeys detected. Leave only the intended card connected.",
+        Some(10) => "PIV PIN blocked. Stop entering PINs. Use your recovery PUK through YubiKey Manager. Do not reset the card.",
+        Some(11) => "No YubiKey detected. Connect one card and check Windows smart-card access.",
+        Some(12) => "YubiKey removed or reset. Reconnect and inspect the slot before retrying.",
+        Some(13) => "PIV PIN rejected. No automatic retry. Check remaining attempts in YubiKey Manager before continuing.",
+        Some(14) => "Unsupported PIV algorithm, policy or operation. Check firmware and slot compatibility.",
+        Some(15) => "PIV is unavailable on this USB device. Check the YubiKey model and enabled applications.",
+        Some(16) => "Management key rejected. Verify your management key before retrying.",
+        Some(17) => "Cannot communicate with the PIV applet. Check the Windows Smart Card service and USB connection.",
+        Some(18) => "Smart card busy. Close other card tools and refresh.",
+        Some(19) => "PIN rejected. One attempt remains. Stop and verify your recovery options.",
+        Some(20) => "PIN rejected. Two attempts remain. Check your PIN before continuing.",
+        _ => "PIV operation failed. Check the card and remaining PIN attempts before retrying. Generated keys stay on the card.",
+    }
 }
 
 #[cfg(not(windows))]
@@ -455,6 +471,7 @@ fn ssh_from_piv(pem: &str) -> Option<String> {
 }
 
 pub fn list_yubikey_certificates() -> AppResult<Vec<YubiKeySlotCertificate>> {
+    native_piv(&["probe"])?;
     const SLOTS: &[(&str, &str)] = &[
         ("9a", "Authentication"),
         ("9c", "Digital signature"),
@@ -1238,6 +1255,14 @@ fn run_windows(_program: &str, _args: &[&str]) -> AppResult<std::process::Output
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_errors_do_not_suggest_retry_for_a_blocked_pin() {
+        for (code, expected) in [(9,"Multiple"),(10,"blocked"),(11,"No YubiKey"),(12,"removed"),(13,"PIN rejected"),(14,"Unsupported"),(15,"PIV is unavailable"),(16,"Management key"),(19,"One attempt"),(20,"Two attempts")] {
+            assert!(piv_error(Some(code)).contains(expected));
+        }
+        assert_eq!(piv_error(None), piv_error(Some(900)));
+    }
 
     #[test]
     fn rejects_control_characters_in_identity() {

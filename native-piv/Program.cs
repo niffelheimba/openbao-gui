@@ -9,6 +9,36 @@ using Yubico.YubiKey.Cryptography;
 
 internal static class Program
 {
+    // Only fixed exit codes cross the desktop boundary. Never return SDK messages.
+    private static int failure;
+    private static bool opened;
+    private static bool connected;
+
+    static int DeviceFailure(Exception ex)
+    {
+        if (failure != 0) return failure;
+        // PC/SC errors are sometimes wrapped in a transport exception.
+        for (Exception? cause = ex; cause != null; cause = cause.InnerException)
+        {
+            switch (unchecked((uint)cause.HResult))
+            {
+                case 0x80100069: case 0x80100068: case 0x8010000C: return 12;
+                case 0x8010006C: return 10;
+                case 0x8010006B: return 13;
+                case 0x8010000B: return 18;
+            }
+        }
+        if (connected)
+        {
+            try { if (!YubiKeyDevice.FindAll().Any()) return 12; }
+            catch { return 17; }
+        }
+        if (ex is OperationCanceledException) return 2;
+        if (ex is NotSupportedException) return 14;
+
+        return connected && !opened ? 17 : 3;
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -18,9 +48,16 @@ internal static class Program
             using var guard = new Mutex(true, @"Local\NorthlakeOpenBaoPiv", out var acquired);
             if (!acquired) return 8;
             var cards = YubiKeyDevice.FindAll().ToArray();
-            if (cards.Length != 1) return 9;
+            if (cards.Length == 0) return 11;
+            if (cards.Length > 1) return 9;
+            connected = true;
             var device = cards[0];
+            if (!device.EnabledUsbCapabilities.HasFlag(YubiKeyCapabilities.Piv)) return 15;
             using var session = new PivSession(device);
+            opened = true;
+            var retries = session.Connection.SendCommand(new GetMetadataCommand(0x80));
+            if ((ushort)retries.StatusWord == 0x9000 && retries.GetData().RetriesRemaining == 0) return 10;
+            if (args[0] == "probe") return 0;
             session.KeyCollector = Collect;
             byte slot = Convert.ToByte(args[1], 16);
             if (slot is not (0x9a or 0x9c or 0x9d or 0x9e)) return 1;
@@ -43,6 +80,7 @@ internal static class Program
                         AuthorizeWrite(session);
                         if (MessageBox.Show($"Generate a new {args[3]} key for {args[6]} in slot {args[1]}? PIN: {args[4]}. Touch: {args[5]}.", "OpenBao · Generate PIV key", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
                         if ((ushort)session.Connection.SendCommand(new GetMetadataCommand(slot)).StatusWord != 0x6a88) return 6;
+                        try {
                         key = session.GenerateKeyPair(slot, args[3] switch
                         {
                             "eccp256" => KeyType.ECP256,
@@ -52,7 +90,9 @@ internal static class Program
                             "rsa4096" => KeyType.RSA4096,
                             _ => throw new ArgumentException()
                         }, Enum.Parse<PivPinPolicy>(args[4], true), Enum.Parse<PivTouchPolicy>(args[5], true));
+                        } catch (ArgumentException) { return failure == 0 ? 14 : failure; }
                     }
+                    failure = 0;
                     var signer = new CardSigner(session, slot, key);
                     var name = new X500DistinguishedNameBuilder();
                     name.AddCommonName(args[6]);
@@ -90,8 +130,8 @@ internal static class Program
             }
             return 0;
         }
-        catch (OperationCanceledException) { return 2; }
-        catch (Exception) { return 3; }
+
+        catch (Exception ex) { return DeviceFailure(ex); }
     }
 
     static void AuthorizeWrite(PivSession session)
@@ -113,7 +153,12 @@ internal static class Program
     {
         if (data.Request == KeyEntryRequest.Release) return true;
         if (data.Request == KeyEntryRequest.TouchRequest) return true;
-        if (data.IsRetry) { MessageBox.Show("Credential rejected. Check your PIN and remaining attempts before retrying.", "OpenBao · PIV", MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
+        if (data.IsRetry)
+        {
+            failure = data.Request == KeyEntryRequest.AuthenticatePivManagementKey ? 16 :
+                data.RetriesRemaining switch { 0 => 10, 1 => 19, 2 => 20, _ => 13 };
+            return false;
+        }
         bool admin = data.Request == KeyEntryRequest.AuthenticatePivManagementKey;
         if (!admin && data.Request != KeyEntryRequest.VerifyPivPin) return false;
         using var dialog = new Form { Text = "OpenBao · YubiKey PIV", StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(420, 155), TopMost = true, AutoScaleMode = AutoScaleMode.Dpi };
@@ -125,7 +170,7 @@ internal static class Program
         dialog.AcceptButton = ok;
         dialog.CancelButton = cancel;
         dialog.ActiveControl = input;
-        if (dialog.ShowDialog() != DialogResult.OK) return false;
+        if (dialog.ShowDialog() != DialogResult.OK) { failure = 2; return false; }
         byte[] secret = admin ? Convert.FromHexString(input.Text) : Encoding.UTF8.GetBytes(input.Text);
         input.Clear();
         try
