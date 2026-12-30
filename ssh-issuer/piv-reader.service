@@ -1,0 +1,14 @@
+[Unit]
+Description=Rotate Kanidm pilot reader
+After=network-online.target piv-rotate.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/piv-rotate-reader
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/etc/piv-issuer
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+LimitCORE=0

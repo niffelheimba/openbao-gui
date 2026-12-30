@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Kanidm reader every hour
+
+[Timer]
+OnBootSec=14min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

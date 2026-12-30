@@ -74,3 +74,29 @@ PIN field. A missed touch can surface as a Schannel authentication error even
 when all PIN attempts remain. Check the remaining attempts before retrying.
 Do not assume the agent and TLS share a PIN cache. The two pilot aliases can
 reuse a valid SSH certificate without contacting the issuer.
+
+## Kanidm reader rotation
+
+The pilot reader is managed by piv_ssh_rotator, a separate service account
+with no added directory groups. Its ongoing write token can manage the reader
+and must be kept root-only (0600 /etc/piv-issuer/kanidm-manager.token).
+Keep this file out of the issuer's LoadCredential list. Revoke the manager token
+in Kanidm if the host is compromised. Revoke any outstanding reader tokens
+separately. To restore previous management, set the reader's entry_managed_by
+back to the original directory administrator.
+
+Install rotate-reader.py as /usr/local/sbin/piv-rotate-reader (root 0700)
+and the piv-reader.service and piv-reader.timer units in /etc/systemd/system.
+Verify the pinned origin, dedicated account name, pilot username and token
+path before enabling. Use systemctl daemon-reload, systemctl start
+piv-reader.service, then systemctl enable --now piv-reader.timer.
+The timer checks hourly. The script requests a seven-day read-only token
+once five days or less remain. It verifies the purpose, expiry, user mail
+and pilot membership, installs atomically, restarts the issuer, checks its
+loaded credential and retires previous managed tokens. The original manually
+issued credential expires separately. A failed preflight leaves the working
+credential in place, and a failed reload restores the previous file.
+Monitor systemctl list-timers piv-reader.timer and journalctl -u piv-reader.
+Keep forced tests more than two minutes apart because issuer startup is
+rate limited. Stop and disable piv-reader.timer before manual rollback.
+Rotation of directory credentials does not extend TLS certificates.
