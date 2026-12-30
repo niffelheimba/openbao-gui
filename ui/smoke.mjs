@@ -135,6 +135,8 @@ for (const [title, expected] of [
     assert.equal(list.querySelectorAll("article").length, 3);
     assert.match(list.textContent, /Card leaf/);
     assert.match(list.textContent, /Self-issued/);
+    assert.doesNotMatch(list.textContent, /Not managed by this app/);
+    assert.doesNotMatch(list.querySelectorAll("article")[2].textContent, /Revoke and remove/);
     const others = document.querySelector(".other-certs");
     assert.equal(others.open, false);
     others.querySelector("summary").click();

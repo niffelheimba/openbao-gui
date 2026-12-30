@@ -201,7 +201,12 @@ function App() {
 
   function cert(c, device = null, origin = null) {
     const mount = helpers.pkiMountForCertificate(c);
-    const managed = helpers.isAppManageableCertificate(c);
+    const managed = helpers.isAppManageableCertificate(c) &&
+      (device || (origin && origin !== "Self-issued"));
+    const lifecycle = helpers.certificateLifecycle(c);
+    const stateLabel = !device && (lifecycle.className === "neutral" || (!managed && !helpers.isExpired(c)))
+      ? "Valid"
+      : lifecycle.label;
     const expired = helpers.isExpired(c);
     const readiness = helpers.tlsReadiness(c);
     const matches = helpers.matchingConfiguredProfiles(c);
@@ -250,7 +255,7 @@ function App() {
           {origin && <span>{origin}</span>}
         </div>
         <p>
-          {helpers.certificateLifecycle(c).label} · {readiness.label}{" "}
+          {stateLabel} · {readiness.label}{" "}
           {helpers.expiringSoon(c) && "· Expires soon"}
         </p>
         <p>
