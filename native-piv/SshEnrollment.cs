@@ -3,6 +3,28 @@ using System.Text;
 
 internal static class SshEnrollment
 {
+    // The PIV key can have a renewed Windows client leaf while the on-card
+    // certificate still awaits an administrator write. Never select by name.
+    private static X509Certificate2? SelectIdentity(X509Store store, X509Certificate2 leaf)
+    {
+        var now = DateTime.Now;
+        var candidates = store.Certificates.Cast<X509Certificate2>()
+            .Where(c => c.HasPrivateKey && c.NotBefore <= now && now < c.NotAfter &&
+                c.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(leaf.PublicKey.ExportSubjectPublicKeyInfo()) &&
+                c.Extensions.OfType<X509EnhancedKeyUsageExtension>().Any(ext =>
+                    ext.EnhancedKeyUsages.Cast<System.Security.Cryptography.Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.2")))
+            .ToArray();
+        var original = candidates.FirstOrDefault(c => c.RawData.AsSpan().SequenceEqual(leaf.RawData));
+        if (original != null) return original;
+        if (now < leaf.NotAfter || candidates.Length != 1) return null;
+        var candidate = candidates[0];
+        using var rsa = System.Security.Cryptography.X509Certificates.RSACertificateExtensions.GetRSAPrivateKey(candidate);
+        if (rsa is System.Security.Cryptography.RSACng card &&
+            card.Key.Provider?.Provider == "Microsoft Smart Card Key Storage Provider" &&
+            !card.Key.IsEphemeral) return candidate;
+        return null;
+    }
+
     public static int Request(X509Certificate2 leaf, string evidence, string endpoint, string output, bool background)
     {
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
@@ -11,8 +33,7 @@ internal static class SshEnrollment
 
         using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
-        using var identity = store.Certificates.Cast<X509Certificate2>()
-            .FirstOrDefault(c => c.HasPrivateKey && c.RawData.AsSpan().SequenceEqual(leaf.RawData));
+        using var identity = SelectIdentity(store, leaf);
         if (identity == null) return 30;
         // Headless consent only covers the machine-approved URL. Ignore any
         // request to suppress confirmation for a caller-selected destination.

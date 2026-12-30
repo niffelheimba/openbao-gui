@@ -7,6 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+const RSA_USER_CERT: &str = "ssh-rsa-cert-v01@openssh.com";
 const CERT: &str = "ecdsa-sha2-nistp256-cert-v01@openssh.com";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,8 +59,13 @@ fn decode(line: &str, kind: &str) -> Option<Vec<u8>> {
 
 // Verify the wire signature over the exact bytes up through signature_key.
 fn verify(line: &str, key: &str, ca: &str, now: u64) -> Option<(String, u64)> {
-    let blob = decode(line, CERT)?;
-    let raw = decode(key, "ecdsa-sha2-nistp256")?;
+    let (kind, algorithm) = match key.split_whitespace().next()? {
+        "ssh-rsa" => (RSA_USER_CERT, "ssh-rsa"),
+        "ecdsa-sha2-nistp256" => (CERT, "ecdsa-sha2-nistp256"),
+        _ => return None,
+    };
+    let blob = decode(line, kind)?;
+    let raw = decode(key, algorithm)?;
     let trusted = decode(ca, "ssh-ed25519")?;
     let mut authority = Reader(&trusted);
     if authority.field()? != b"ssh-ed25519" {
@@ -70,12 +76,12 @@ fn verify(line: &str, key: &str, ca: &str, now: u64) -> Option<(String, u64)> {
         return None;
     }
     let mut input = Reader(&blob);
-    if input.field()? != CERT.as_bytes() {
+    if input.field()? != kind.as_bytes() {
         return None;
     }
     input.field()?; // nonce
     let mut identity = Reader(&raw);
-    if identity.field()? != b"ecdsa-sha2-nistp256"
+    if identity.field()? != algorithm.as_bytes()
         || input.field()? != identity.field()?
         || input.field()? != identity.field()?
         || !identity.0.is_empty()
@@ -174,6 +180,42 @@ fn save(path: &Path, contents: &str) -> AppResult<()> {
     Ok(())
 }
 
+// WinCryptSSHAgent replaces its advertised identity using public certificate
+// aliases named for the Windows X.509 serial. Opt in on this PC only. Do not
+// create arbitrary files or replace aliases belonging to an unrelated identity.
+fn sync_agent(cert: &Path, line: &str, previous: Option<&str>) -> AppResult<()> {
+    let dir = cert.parent().ok_or_else(invalid)?;
+    let list = dir.join("northlake-9a-wincrypt.txt");
+    let ids = match std::fs::read_to_string(list) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err(invalid()),
+    };
+    let home = dir.parent().ok_or_else(invalid)?;
+    if ids.lines().count() > 2 || ids.is_empty() {
+        return Err(invalid());
+    }
+    for id in ids.lines() {
+        if id.is_empty() || id.len() > 49 || !id.bytes().all(|c| c.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        let alias = home.join(format!("{id}-cert.pub"));
+        let meta = std::fs::symlink_metadata(&alias).map_err(|_| invalid())?;
+        if !meta.is_file() || meta.len() > 16384 {
+            return Err(invalid());
+        }
+        let old = std::fs::read_to_string(&alias).map_err(|_| invalid())?;
+        if old.trim() == line.trim() {
+            continue;
+        }
+        if previous.map(str::trim) != Some(old.trim()) {
+            return Err(invalid());
+        }
+        save(&alias, line)?;
+    }
+    Ok(())
+}
+
 fn enroll(mut key: String, issue: bool, automatic: Option<&str>) -> AppResult<Status> {
     let config = settings()?;
     let mut status = Status {
@@ -250,9 +292,21 @@ fn enroll(mut key: String, issue: bool, automatic: Option<&str>) -> AppResult<St
     if issue {
         std::fs::create_dir_all(dest.parent().ok_or(AppError::Internal)?)
             .map_err(|_| AppError::Internal)?;
+        let previous = std::fs::read_to_string(&dest).ok();
         save(&dest.with_file_name("northlake-9a.pub"), &key)?;
         let encoded = line.split_whitespace().nth(1).ok_or_else(invalid)?;
-        save(&dest, &format!("{CERT} {encoded}"))?;
+        let wire = format!(
+            "{} {encoded}",
+            line.split_whitespace().next().ok_or_else(invalid)?
+        );
+        sync_agent(&dest, &wire, previous.as_deref())?;
+        save(
+            &dest,
+            &format!(
+                "{} {encoded}",
+                line.split_whitespace().next().ok_or_else(invalid)?
+            ),
+        )?;
     }
     status.principal = Some(user);
     status.expires = Some(end);
@@ -365,5 +419,51 @@ mod tests {
             let short = format!("{CERT} {}", STANDARD.encode(&modified[..length]));
             assert!(verify(&short, &key, &ca, start).is_none());
         }
+    }
+
+    #[test]
+    #[ignore = "Optional pilot CA and real public attestation directory"]
+    fn verify_public_card_issuance() {
+        let base = std::path::PathBuf::from(std::env::var_os("NORTHLAKE_PILOT_PUBLIC").unwrap());
+        let contents = |name: &str| std::fs::read_to_string(base.join(name)).unwrap();
+        let card = crate::certificates::ssh_from_piv(&contents("current-9a.pem"))
+            .expect("expired card key should parse");
+        assert_eq!(
+            card,
+            contents("pilot-key.pub").trim(),
+            "wrong agent public key"
+        );
+        let cert = contents("pilot-signed-9a.pub");
+        let ca = contents("PIV-SSH-CA.pub");
+        let (user, _) =
+            verify(&cert, &card, &ca, now().unwrap()).expect("verify user signature and lifetime");
+        assert_eq!(user, "nicholas");
+        let output = tempfile::tempdir().unwrap();
+        let file = output.path().join("card-cert.pub");
+        save(&file, &cert).unwrap();
+        let key = file.with_file_name("northlake-9a.pub");
+        save(&key, &card).unwrap();
+        assert!(fresh_for(&file, &ca, &user, now().unwrap()));
+    }
+    #[test]
+    fn windows_agent_aliases_track_renewal_without_replacing_other_identities() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join(".ssh");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cert = dir.join("card-cert.pub");
+        let optin = dir.join("northlake-9a-wincrypt.txt");
+        let file = temp.path().join("445-cert.pub");
+        sync_agent(&cert, "new", None).unwrap();
+        assert!(!file.exists());
+        std::fs::write(&optin, "445\n").unwrap();
+        assert!(sync_agent(&cert, "new", None).is_err());
+        save(&file, "old").unwrap();
+        assert!(sync_agent(&cert, "new", Some("wrong")).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), "old");
+        sync_agent(&cert, "new", Some("old")).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), "new");
+        std::fs::write(&optin, "../outside\n").unwrap();
+        assert!(sync_agent(&cert, "invalid", Some("new")).is_err());
+        assert!(!temp.path().join("outside-cert.pub").exists());
     }
 }

@@ -481,11 +481,24 @@ fn parse_yubikey_key_info(text: &str) -> YubiKeyKeyInfo {
     info
 }
 
-fn ssh_from_piv(pem: &str) -> Option<String> {
+pub(crate) fn ssh_from_piv(pem: &str) -> Option<String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     let der = ::pem::parse(pem).ok()?;
     let (_, cert) = X509Certificate::from_der(der.contents()).ok()?;
     let spki = cert.public_key();
+    // A factory-generated RSA2048 9a key can be reused. Do not replace it
+    // merely to export a public identity for SSH.
+    if let x509_parser::public_key::PublicKey::RSA(rsa) = spki.parsed().ok()? {
+        if rsa.key_size() != 2048 || rsa.try_exponent().ok()? != 65537 {
+            return None;
+        }
+        let mut out = Vec::new();
+        for part in [b"ssh-rsa".as_slice(), rsa.exponent, rsa.modulus] {
+            out.extend_from_slice(&(part.len() as u32).to_be_bytes());
+            out.extend_from_slice(part);
+        }
+        return Some(format!("ssh-rsa {}", STANDARD.encode(out)));
+    }
     let params = spki.algorithm.parameters.as_ref()?.as_oid().ok()?;
     if spki.algorithm.algorithm.to_id_string() != "1.2.840.10045.2.1"
         || params.to_id_string() != "1.2.840.10045.3.1.7"

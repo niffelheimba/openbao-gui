@@ -1,6 +1,6 @@
 # Issue OpenSSH certificates from an attested PIV key
 
-The Windows helper keeps the single X.509 client certificate in slot 9a. SSH reuses the P-256 private key on the card. OpenSSH has its own certificate format. The two Windows files are public data. No SSH signing token or CA private key belongs on a desktop.
+The Windows helper keeps the single X.509 client certificate in slot 9a. SSH reuses the P-256 or RSA-2048 private key on the card. OpenSSH has its own certificate format. The two Windows files are public data. No SSH signing token or CA private key belongs on a desktop.
 
 ## Trust and prerequisites
 
@@ -75,11 +75,12 @@ For the Windows SSH client use the public key with the agent. Substitute the pri
 Host pilot1.example.test pilot2.example.test
     User pilot
     IdentitiesOnly yes
-    IdentityFile ~/.ssh/northlake-9a.pub
-    CertificateFile ~/.ssh/northlake-9a-cert.pub
+    IdentityFile ~/.ssh/northlake-9a-cert.pub
     PubkeyAcceptedAlgorithms ecdsa-sha2-nistp256-cert-v01@openssh.com
     ForwardAgent no
 ```
+
+For the RSA pilot use rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com instead. Use a path without spaces with -Client. The Windows pilot runs WinCryptSSHAgent manually per session. Its optional northlake-9a-wincrypt.txt in ~/.ssh lists approved decimal certificate serials, one per line. Each corresponding <serial>-cert.pub in the user home must initially match the saved SSH certificate. Back up existing overrides before configuring this. Test expiry with ssh -G on a pilot alias, which also runs the renewal hook. Keep Windows Security visible and watch for cached touch expiry.
 
 ## SSH host pilot
 

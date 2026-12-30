@@ -548,7 +548,7 @@ function App() {
                 <SSHAccess key={ssh} value={ssh} />
               ) : (
                 <p>
-                  Insert a YubiKey with a P-256 authentication certificate in 9a
+                  Insert a YubiKey with a P-256 or RSA-2048 authentication certificate in 9a
                   and refresh. Use YubiKey to enroll a new card.
                 </p>
               ))}

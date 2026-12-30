@@ -3,18 +3,22 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +35,7 @@ func TestAttestedIssuance(t *testing.T) {
 		}
 		return k
 	}
-	issue := func(name string, key *ecdsa.PrivateKey, parent *x509.Certificate, signer *ecdsa.PrivateKey, ca bool, policy []byte) *x509.Certificate {
+	issue := func(name string, key interface{ Public() crypto.PublicKey }, parent *x509.Certificate, signer *ecdsa.PrivateKey, ca bool, policy []byte) *x509.Certificate {
 		template := &x509.Certificate{SerialNumber: big.NewInt(33), Subject: pkix.Name{CommonName: name}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), BasicConstraintsValid: true, IsCA: ca}
 		if parent == nil {
 			parent = template
@@ -43,7 +47,7 @@ func TestAttestedIssuance(t *testing.T) {
 			template.EmailAddresses = []string{"pilot@example.test"}
 			template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
 		}
-		der, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
+		der, err := x509.CreateCertificate(rand.Reader, template, parent, key.Public(), signer)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,6 +78,15 @@ func TestAttestedIssuance(t *testing.T) {
 		return "", denied
 	}, ca: ca.PublicKey()}
 	app.roots.AddCert(root)
+	rsaCard, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaID := issue("user", rsaCard, root, rootKey, false, nil)
+	rsaStatement := issue("YubiKey PIV Attestation 9a", rsaCard, device, deviceKey, false, []byte{2, 3})
+	if _, rsaPub, err := app.authorize(rsaID, evidence{rsaStatement.Raw, device.Raw}); err != nil || rsaPub.Type() != ssh.KeyAlgoRSA {
+		t.Fatal("PIV RSA2048 with cached touch rejected")
+	}
 	calls := 0
 	app.sign = func(ctx context.Context, user string, key ssh.PublicKey) (string, error) {
 		calls++
@@ -164,5 +177,40 @@ func TestAttestedIssuance(t *testing.T) {
 		if err := os.WriteFile(path, fixture, 0600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestOptionalHardwareProof(t *testing.T) {
+	dir := os.Getenv("PIV_PROOF_DIR")
+	if dir == "" {
+		t.Skip("set PIV_PROOF_DIR to test public card metadata")
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "yubico*"))
+	if err != nil || len(files) != 2 {
+		t.Fatal("vendor bundles unavailable")
+	}
+	app := issuer{roots: pool(files[0]), intermediates: pool(files[1])}
+	readPublic := func(file string) []byte {
+		data, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, _ := pem.Decode(data)
+		if cert == nil {
+			t.Fatal("bad public certificate")
+		}
+		return cert.Bytes
+	}
+	proof := evidence{readPublic("card-9a-proof.pem"), readPublic("card-device.pem")}
+	fixture, err := x509.ParseCertificate(proof.Statement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the public-key comparison and production attestation checks only.
+	// This is not an authenticated TLS handshake or a signing request.
+	fixture.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
+	fixture.EmailAddresses = []string{"pilot@example.test"}
+	if _, _, err = app.authorize(fixture, proof); err != nil {
+		t.Fatal("production attestation not accepted")
 	}
 }

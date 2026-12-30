@@ -42,7 +42,7 @@ if ($Remove) {
     }
     $exe = (Resolve-Path -LiteralPath $Client).Path.Replace('\','/')
     if ($exe -cnotmatch '^[A-Za-z]:/[A-Za-z0-9 _./-]+/openbao-certificate-client\.exe$') { throw 'Use a local desktop executable in a simple path.' }
-    $exe = $exe.Replace(" ","^ ")
+    if ($exe.Contains(' ')) { throw 'Windows SSH requires a path without spaces here. Use -Client with the pilot executable in Northlake\SshPilot.' }
     $policy = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Northlake\PivIssuer'
     if ($policy.AutoRenew -ne 1 -or !$policy.Endpoint -or !$policy.CA) { throw 'Configure the trusted issuer and enable AutoRenew in 64-bit PowerShell first.' }
     $pattern = $Hosts -join ','
@@ -57,11 +57,12 @@ if ($Remove) {
         '    KbdInteractiveAuthentication no'
         '    ForwardAgent no'
         '    IdentitiesOnly yes'
-        '    PubkeyAcceptedAlgorithms ecdsa-sha2-nistp256-cert-v01@openssh.com'
+        '    PubkeyAcceptedAlgorithms ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com'
         "Match originalhost $pattern user $Principal exec `"$exe --ensure-ssh $Principal`""
         '    PubkeyAuthentication yes'
-        '    IdentityFile ~/.ssh/northlake-9a.pub'
-        '    CertificateFile ~/.ssh/northlake-9a-cert.pub'
+        # With a certificate-aware Windows agent this must be the advertised
+        # certificate, not the raw smart-card public key.
+        '    IdentityFile ~/.ssh/northlake-9a-cert.pub'
         "Match originalhost $pattern"
         '    PubkeyAuthentication no'
         'Match all'

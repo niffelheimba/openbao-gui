@@ -14186,7 +14186,7 @@ function M0() {
       title: "Kanidm SSH keys",
       detail: "Only the public key is copied. Refresh after changing cards."
     },
-    Rt[2] || (Ft ? /* @__PURE__ */ E.createElement(z0, { key: Ft, value: Ft }) : /* @__PURE__ */ E.createElement("p", null, "Insert a YubiKey with a P-256 authentication certificate in 9a and refresh. Use YubiKey to enroll a new card."))
+    Rt[2] || (Ft ? /* @__PURE__ */ E.createElement(z0, { key: Ft, value: Ft }) : /* @__PURE__ */ E.createElement("p", null, "Insert a YubiKey with a P-256 or RSA-2048 authentication certificate in 9a and refresh. Use YubiKey to enroll a new card."))
   ), m === "Trust" && /* @__PURE__ */ E.createElement(
     ta,
     {

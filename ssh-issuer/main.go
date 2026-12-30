@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -71,11 +72,19 @@ func (i issuer) authorize(client *x509.Certificate, proof evidence) (string, ssh
 	if len(policy) != 2 || policy[0] != 2 || policy[1] < 1 || policy[1] > 3 {
 		return "", nil, denied
 	}
-	ec, ok := client.PublicKey.(*ecdsa.PublicKey)
-	if !ok || ec.Curve != elliptic.P256() {
+	switch pub := client.PublicKey.(type) {
+	case *ecdsa.PublicKey:
+		if pub.Curve != elliptic.P256() {
+			return "", nil, denied
+		}
+	case *rsa.PublicKey:
+		if pub.N.BitLen() != 2048 || pub.E != 65537 {
+			return "", nil, denied
+		}
+	default:
 		return "", nil, denied
 	}
-	key, err := ssh.NewPublicKey(ec)
+	key, err := ssh.NewPublicKey(client.PublicKey)
 	return client.EmailAddresses[0], key, err
 }
 
@@ -120,19 +129,27 @@ func (i issuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	email, key, err := i.authorize(r.TLS.VerifiedChains[0][0], proof)
 	if err != nil {
+		log.Print("enrollment: attestation rejected")
 		http.Error(w, "identity or PIV proof rejected", 403)
 		return
 	}
 	user, err := i.resolve(r.Context(), email)
 	if err != nil || !login.MatchString(user) || user == "root" {
+		log.Print("enrollment: membership rejected")
 		http.Error(w, "SSH access denied by directory", 403)
 		return
 	}
 	signed, err := i.sign(r.Context(), user, key)
 	if err != nil || i.verify(signed, user, key) != nil {
+		if err != nil {
+			log.Print("enrollment: signing request failed")
+		} else {
+			log.Print("enrollment: unexpected signer response")
+		}
 		http.Error(w, "signer or certificate validation failed", 502)
 		return
 	}
+	log.Print("enrollment: validated user certificate")
 	w.Header().Set("Content-Type", "text/plain")
 	io.WriteString(w, strings.TrimSpace(signed)+"\n")
 }
@@ -218,7 +235,9 @@ func main() {
 	if cfg.PIVIntermediates != "" {
 		app.intermediates = pool(cfg.PIVIntermediates)
 	}
-	server := http.Server{Addr: cfg.Listen, Handler: app, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384,
+	// net/http uses the smallest of these three bounds for the mutual TLS
+	// handshake. Windows smart-card prompts run inside this handshake.
+	server := http.Server{Addr: cfg.Listen, Handler: app, ReadHeaderTimeout: 100 * time.Second, ReadTimeout: 110 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384,
 		TLSConfig: &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool(cfg.ClientCA), MinVersion: tls.VersionTLS12, SessionTicketsDisabled: true}}
 	log.Fatal(server.ListenAndServeTLS(cfg.ServerCertificate, cfg.ServerKey))
 }

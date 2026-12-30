@@ -50,7 +50,7 @@ fn listed(keys: &[u8], expected: &str) -> bool {
     String::from_utf8_lossy(keys).lines().any(|line| {
         line.split_whitespace()
             .take(2)
-            .eq(expected.split_whitespace())
+            .eq(expected.split_whitespace().take(2))
     })
 }
 
@@ -124,9 +124,9 @@ fn options(certificate: bool) -> Vec<&'static str> {
         "-oConnectTimeout=10",
         "-oConnectionAttempts=1",
         if certificate {
-            "-oPubkeyAcceptedAlgorithms=ecdsa-sha2-nistp256-cert-v01@openssh.com"
+            "-oPubkeyAcceptedAlgorithms=ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com"
         } else {
-            "-oPubkeyAcceptedAlgorithms=ecdsa-sha2-nistp256"
+            "-oPubkeyAcceptedAlgorithms=ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256"
         },
     ]
 }
@@ -196,18 +196,24 @@ fn run(user: String, hosts: Vec<String>, key: String, certificate: bool) -> AppR
         .join("OpenSSH");
     let directory = tempfile::tempdir().map_err(|_| AppError::Internal)?;
     let path = directory.path();
-    let public = path.join("card");
-    if certificate {
+    let public = path.join(if certificate {
+        "card-cert.pub"
+    } else {
+        "card.pub"
+    });
+    let selected = if certificate {
         let line = std::fs::read_to_string(crate::ssh_certificate::installed()?)
             .map_err(|_| invalid("Request your SSH certificate first."))?;
         let (principal, _) = crate::ssh_certificate::checked(&line, value)?;
         if principal != user {
             return Err(invalid("Use the login name from your SSH certificate."));
         }
-        std::fs::write(path.join("card-cert.pub"), line).map_err(|_| AppError::Internal)?;
-    }
+        line
+    } else {
+        value.to_owned()
+    };
     let list = path.join("agent.txt");
-    std::fs::write(&public, format!("{value}\n")).map_err(|_| AppError::Internal)?;
+    std::fs::write(&public, format!("{}\n", selected.trim())).map_err(|_| AppError::Internal)?;
     let output = std::fs::File::create(&list).map_err(|_| AppError::Internal)?;
     let mut child = client(&base.join("ssh-add.exe"))
         .arg("-L")
@@ -233,7 +239,13 @@ fn run(user: String, hosts: Vec<String>, key: String, certificate: bool) -> AppR
             }
         }
     }
-    if !listed(&std::fs::read(list).map_err(|_| AppError::Internal)?, value) {
+    if !listed(
+        &std::fs::read(list).map_err(|_| AppError::Internal)?,
+        selected.trim(),
+    ) {
+        if certificate {
+            return Err(invalid("Agent must advertise the signed SSH identity. Check WinCryptSSHAgent certificate aliases and your card."));
+        }
         return Err(invalid("The Windows agent does not advertise the slot 9a key. Check your PIV agent and refresh."));
     }
     let mut results = vec![];
