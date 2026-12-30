@@ -38,3 +38,7 @@ OpenSSH may evaluate Match exec even when displaying configuration with ssh -G. 
 VS Code and Codex must use Windows OpenSSH with this config. Other SSH stacks, WSL and -F none can bypass the hook. The desktop two-host diagnostic intentionally ignores the user config. Verify actual renewal with ssh.exe against two known hosts. Recheck after 40 minutes. Remove the pilot from the group and confirm a new request is refused. Avoid conflicting IdentityFile, CertificateFile and Match directives. Count enrollment and agent PIN requests separately.
 
 Remove the managed block with .\Enable-PivSsh.ps1 -Remove as the original Windows user. To disable silent issuance set AutoRenew to 0 as administrator. This does not revoke already valid credentials. Run scripts/test-ssh-hook.ps1 from the repository for a synthetic Windows OpenSSH configuration test. It performs no login.
+
+## Optional agent startup
+
+Run scripts/Set-PivAgentStartup.ps1 -AgentPath <local-executable> -ExpectedSha256 <independently-verified-release-hash> -WhatIf first. Omit -WhatIf to register WinCryptSSHAgent for the current Windows user at next sign-in. Use -Disable to remove this entry. The hash is checked at registration only. During an unlocked session local clients can request signatures according to card policy. Keep agent forwarding disabled.

@@ -363,6 +363,10 @@ pub fn ensure_ssh(user: &str) -> i32 {
     }
     match enroll(String::new(), true, Some(user)) {
         Ok(_) => 0,
+        Err(AppError::Certificate(reason)) => {
+            eprintln!("PIV SSH renewal: {reason}");
+            1
+        }
         Err(_) => 1,
     }
 }

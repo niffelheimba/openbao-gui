@@ -69,7 +69,13 @@ internal static class SshEnrollment
         }
         catch (Exception err) when (err is HttpRequestException or OperationCanceledException or IOException)
         {
-            return 32;
+            return err switch
+            {
+                OperationCanceledException => 33,
+                HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => 34,
+                HttpRequestException => 35,
+                _ => 36
+            };
         }
     }
 }
