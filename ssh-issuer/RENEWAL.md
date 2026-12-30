@@ -42,3 +42,25 @@ Remove the managed block with .\Enable-PivSsh.ps1 -Remove as the original Window
 ## Optional agent startup
 
 Run scripts/Set-PivAgentStartup.ps1 -AgentPath <local-executable> -ExpectedSha256 <independently-verified-release-hash> -WhatIf first. Omit -WhatIf to register WinCryptSSHAgent for the current Windows user at next sign-in. Use -Disable to remove this entry. The hash is checked at registration only. During an unlocked session local clients can request signatures according to card policy. Keep agent forwarding disabled.
+
+## Pilot signer rotation
+
+The dedicated OpenBao auth mount piv-pilot uses an issuer AppRole with only
+piv-issuer-pilot (update on ssh-piv/sign/desktop), no default policy and a
+four-hour maximum token lifetime. Provision role_id and secret_id as a root-owned
+0600 JSON object in /etc/piv-issuer/approle.json through a private channel.
+The reusable SecretID remains valid until revoked. Keep it outside the service
+credentials, source tree and backups without encryption. Revoke its accessor
+when retiring the host. Existing tokens can still sign until revoked or expired.
+
+Install rotate-signer.py as /usr/local/sbin/piv-rotate-signer (root, 0700)
+and piv-rotate.service and piv-rotate.timer in /etc/systemd/system.
+Check the exact HTTPS origin in the script before deployment. Seed bao.token
+with an existing usable token. Run systemctl daemon-reload, systemctl start
+piv-rotate.service and systemctl enable --now piv-rotate.timer. Verify the
+timer and issuer are active. The hourly login replaces the token atomically
+and restarts the issuer to reload systemd credentials. A restart can interrupt
+an in-flight card handshake. A failed login leaves the previous token in place.
+Check journalctl -u piv-rotate.service if a refresh fails. For rollback stop
+and disable the timer, install a valid token with mode 0600 and restart
+piv-issuer. Kanidm reader and X.509 lifetimes are independent.
