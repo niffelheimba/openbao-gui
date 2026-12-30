@@ -64,3 +64,13 @@ an in-flight card handshake. A failed login leaves the previous token in place.
 Check journalctl -u piv-rotate.service if a refresh fails. For rollback stop
 and disable the timer, install a valid token with mode 0600 and restart
 piv-issuer. Kanidm reader and X.509 lifetimes are independent.
+
+## Windows PIN and touch
+
+During renewal use Windows Security for the PIN. Immediately after submission,
+lift your finger and tap the gold pad even if you touched before the PIN. Repeat
+every two seconds while flashing. The helper displays guidance only. It has no
+PIN field. A missed touch can surface as a Schannel authentication error even
+when all PIN attempts remain. Check the remaining attempts before retrying.
+Do not assume the agent and TLS share a PIN cache. The two pilot aliases can
+reuse a valid SSH certificate without contacting the issuer.

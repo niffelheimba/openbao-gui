@@ -25,6 +25,46 @@ internal static class SshEnrollment
         return null;
     }
 
+    private sealed class TouchNotice : Form
+    {
+        protected override bool ShowWithoutActivation => true;
+
+        public TouchNotice()
+        {
+            Text = "Northlake · SSH certificate";
+            StartPosition = FormStartPosition.Manual;
+            var area = Screen.PrimaryScreen!.WorkingArea;
+            Location = new Point(area.Left + 24, area.Top + 40);
+            ClientSize = new Size(430, 124);
+            FormBorderStyle = FormBorderStyle.FixedToolWindow;
+            TopMost = true;
+            ShowInTaskbar = false;
+            ControlBox = false;
+            Controls.Add(new Label {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(14),
+                Font = SystemFonts.MessageBoxFont,
+                Text = "Enter your PIN only in Windows Security. Immediately after the PIN, touch the gold pad again. If the key keeps flashing, lift your finger and tap every two seconds until this window closes."
+            });
+        }
+    }
+
+    private static HttpResponseMessage SendWithTouchNotice(HttpClient http, Uri uri, HttpContent body)
+    {
+        // Keep the helper's STA responsive while Schannel owns the PIN dialog.
+        using var notice = new TouchNotice();
+        Task<HttpResponseMessage>? request = null;
+        notice.Shown += async (_, _) =>
+        {
+            request = Task.Run(() => http.PostAsync(uri, body));
+            try { await request; }
+            catch (Exception) { /* The caller observes the original task below. */ }
+            finally { if (!notice.IsDisposed) notice.Close(); }
+        };
+        notice.ShowDialog();
+        return (request ?? throw new OperationCanceledException()).GetAwaiter().GetResult();
+    }
+
     public static int Request(X509Certificate2 leaf, string evidence, string endpoint, string output, bool background)
     {
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
@@ -60,7 +100,7 @@ internal static class SshEnrollment
             };
             using var body = new StringContent(evidence, Encoding.UTF8, "application/json");
             body.Headers.ContentType!.CharSet = null;
-            using var response = http.PostAsync(uri, body).GetAwaiter().GetResult();
+            using var response = SendWithTouchNotice(http, uri, body);
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) return 31;
             if (response.StatusCode != System.Net.HttpStatusCode.OK) return 32;
             using var file = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -69,6 +109,9 @@ internal static class SshEnrollment
         }
         catch (Exception err) when (err is HttpRequestException or OperationCanceledException or IOException)
         {
+            if (err is HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } &&
+                err.GetBaseException() is System.ComponentModel.Win32Exception { NativeErrorCode: unchecked((int)0x80090304) })
+                return 37;
             return err switch
             {
                 OperationCanceledException => 33,
