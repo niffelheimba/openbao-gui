@@ -20,9 +20,9 @@ function Zh() {
     },
     enqueueSetState: function() {
     }
-  }, ot = Object.assign, st = {};
+  }, st = Object.assign, ft = {};
   function At(s, T, D) {
-    this.props = s, this.context = T, this.refs = st, this.updater = D || ut;
+    this.props = s, this.context = T, this.refs = ft, this.updater = D || ut;
   }
   At.prototype.isReactComponent = {}, At.prototype.setState = function(s, T) {
     if (typeof s != "object" && typeof s != "function" && s != null)
@@ -37,10 +37,10 @@ function Zh() {
   }
   G.prototype = At.prototype;
   function w(s, T, D) {
-    this.props = s, this.context = T, this.refs = st, this.updater = D || ut;
+    this.props = s, this.context = T, this.refs = ft, this.updater = D || ut;
   }
   var Z = w.prototype = new G();
-  Z.constructor = w, ot(Z, At.prototype), Z.isPureReactComponent = !0;
+  Z.constructor = w, st(Z, At.prototype), Z.isPureReactComponent = !0;
   var I = Array.isArray;
   function at() {
   }
@@ -249,7 +249,7 @@ function Zh() {
       throw Error(
         "The argument must be a React element, but you passed " + s + "."
       );
-    var q = ot({}, s.props), W = s.key;
+    var q = st({}, s.props), W = s.key;
     if (T != null)
       for (tt in T.key !== void 0 && (W = "" + T.key), T)
         !L.call(T, tt) || tt === "key" || tt === "__self" || tt === "__source" || tt === "ref" && T.ref === void 0 || (q[tt] = T[tt]);
@@ -415,7 +415,7 @@ function kh() {
         return R.now() - B;
       };
     }
-    var M = [], g = [], j = 1, Y = null, F = 3, lt = !1, ut = !1, ot = !1, st = !1, At = typeof setTimeout == "function" ? setTimeout : null, G = typeof clearTimeout == "function" ? clearTimeout : null, w = typeof setImmediate < "u" ? setImmediate : null;
+    var M = [], g = [], j = 1, Y = null, F = 3, lt = !1, ut = !1, st = !1, ft = !1, At = typeof setTimeout == "function" ? setTimeout : null, G = typeof clearTimeout == "function" ? clearTimeout : null, w = typeof setImmediate < "u" ? setImmediate : null;
     function Z(S) {
       for (var H = m(g); H !== null; ) {
         if (H.callback === null) o(g);
@@ -426,7 +426,7 @@ function kh() {
       }
     }
     function I(S) {
-      if (ot = !1, Z(S), !ut)
+      if (st = !1, Z(S), !ut)
         if (m(M) !== null)
           ut = !0, at || (at = !0, St());
         else {
@@ -436,16 +436,16 @@ function kh() {
     }
     var at = !1, $ = -1, L = 5, Nt = -1;
     function ue() {
-      return st ? !0 : !(f.unstable_now() - Nt < L);
+      return ft ? !0 : !(f.unstable_now() - Nt < L);
     }
     function Rt() {
-      if (st = !1, at) {
+      if (ft = !1, at) {
         var S = f.unstable_now();
         Nt = S;
         var H = !0;
         try {
           t: {
-            ut = !1, ot && (ot = !1, G($), $ = -1), lt = !0;
+            ut = !1, st && (st = !1, G($), $ = -1), lt = !0;
             var U = F;
             try {
               e: {
@@ -529,7 +529,7 @@ function kh() {
         F = U;
       }
     }, f.unstable_requestPaint = function() {
-      st = !0;
+      ft = !0;
     }, f.unstable_runWithPriority = function(S, H) {
       switch (S) {
         case 1:
@@ -573,7 +573,7 @@ function kh() {
         startTime: U,
         expirationTime: A,
         sortIndex: -1
-      }, U > vt ? (S.sortIndex = U, y(g, S), m(M) === null && S === m(g) && (ot ? (G($), $ = -1) : ot = !0, qt(I, U - vt))) : (S.sortIndex = A, y(M, S), ut || lt || (ut = !0, at || (at = !0, St()))), S;
+      }, U > vt ? (S.sortIndex = U, y(g, S), m(M) === null && S === m(g) && (st ? (G($), $ = -1) : st = !0, qt(I, U - vt))) : (S.sortIndex = A, y(M, S), ut || lt || (ut = !0, at || (at = !0, St()))), S;
     }, f.unstable_shouldYield = ue, f.unstable_wrapCallback = function(S) {
       var H = F;
       return function() {
@@ -853,7 +853,7 @@ function $h() {
     }
     return null;
   }
-  var Y = Object.assign, F = /* @__PURE__ */ Symbol.for("react.element"), lt = /* @__PURE__ */ Symbol.for("react.transitional.element"), ut = /* @__PURE__ */ Symbol.for("react.portal"), ot = /* @__PURE__ */ Symbol.for("react.fragment"), st = /* @__PURE__ */ Symbol.for("react.strict_mode"), At = /* @__PURE__ */ Symbol.for("react.profiler"), G = /* @__PURE__ */ Symbol.for("react.consumer"), w = /* @__PURE__ */ Symbol.for("react.context"), Z = /* @__PURE__ */ Symbol.for("react.forward_ref"), I = /* @__PURE__ */ Symbol.for("react.suspense"), at = /* @__PURE__ */ Symbol.for("react.suspense_list"), $ = /* @__PURE__ */ Symbol.for("react.memo"), L = /* @__PURE__ */ Symbol.for("react.lazy"), Nt = /* @__PURE__ */ Symbol.for("react.activity"), ue = /* @__PURE__ */ Symbol.for("react.memo_cache_sentinel"), Rt = Symbol.iterator;
+  var Y = Object.assign, F = /* @__PURE__ */ Symbol.for("react.element"), lt = /* @__PURE__ */ Symbol.for("react.transitional.element"), ut = /* @__PURE__ */ Symbol.for("react.portal"), st = /* @__PURE__ */ Symbol.for("react.fragment"), ft = /* @__PURE__ */ Symbol.for("react.strict_mode"), At = /* @__PURE__ */ Symbol.for("react.profiler"), G = /* @__PURE__ */ Symbol.for("react.consumer"), w = /* @__PURE__ */ Symbol.for("react.context"), Z = /* @__PURE__ */ Symbol.for("react.forward_ref"), I = /* @__PURE__ */ Symbol.for("react.suspense"), at = /* @__PURE__ */ Symbol.for("react.suspense_list"), $ = /* @__PURE__ */ Symbol.for("react.memo"), L = /* @__PURE__ */ Symbol.for("react.lazy"), Nt = /* @__PURE__ */ Symbol.for("react.activity"), ue = /* @__PURE__ */ Symbol.for("react.memo_cache_sentinel"), Rt = Symbol.iterator;
   function St(t) {
     return t === null || typeof t != "object" ? null : (t = Rt && t[Rt] || t["@@iterator"], typeof t == "function" ? t : null);
   }
@@ -864,11 +864,11 @@ function $h() {
       return t.$$typeof === Ht ? null : t.displayName || t.name || null;
     if (typeof t == "string") return t;
     switch (t) {
-      case ot:
+      case st:
         return "Fragment";
       case At:
         return "Profiler";
-      case st:
+      case ft:
         return "StrictMode";
       case I:
         return "Suspense";
@@ -2334,9 +2334,9 @@ Error generating stack: ` + a.message + `
       t: switch (t) {
         case Nt:
           return t = ge(31, l, e, n), t.elementType = Nt, t.lanes = u, t;
-        case ot:
-          return Xl(l.children, n, u, e);
         case st:
+          return Xl(l.children, n, u, e);
+        case ft:
           i = 8, n |= 24;
           break;
         case At:
@@ -2844,7 +2844,7 @@ Error generating stack: ` + a.message + `
     }
     function r(h, d, v, x) {
       var J = v.type;
-      return J === ot ? O(
+      return J === st ? O(
         h,
         d,
         v.props.children,
@@ -3062,13 +3062,13 @@ Error generating stack: ` + a.message + `
       }), ht && Ze(h, ct), J;
     }
     function Mt(h, d, v, x) {
-      if (typeof v == "object" && v !== null && v.type === ot && v.key === null && (v = v.props.children), typeof v == "object" && v !== null) {
+      if (typeof v == "object" && v !== null && v.type === st && v.key === null && (v = v.props.children), typeof v == "object" && v !== null) {
         switch (v.$$typeof) {
           case lt:
             t: {
               for (var J = v.key; d !== null; ) {
                 if (d.key === J) {
-                  if (J = v.type, J === ot) {
+                  if (J = v.type, J === st) {
                     if (d.tag === 7) {
                       l(
                         h,
@@ -3091,7 +3091,7 @@ Error generating stack: ` + a.message + `
                 } else e(h, d);
                 d = d.sibling;
               }
-              v.type === ot ? (x = Xl(
+              v.type === st ? (x = Xl(
                 v.props.children,
                 h.mode,
                 x,
@@ -10644,14 +10644,14 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
   }, {}), M = y == null || (o = y.compoundVariants) === null || o === void 0 ? void 0 : o.reduce((g, j) => {
     let { class: Y, className: F, ...lt } = j;
     return Object.entries(lt).every((ut) => {
-      let [ot, st] = ut;
-      return Array.isArray(st) ? st.includes({
+      let [st, ft] = ut;
+      return Array.isArray(ft) ? ft.includes({
         ...C,
         ...B
-      }[ot]) : {
+      }[st]) : {
         ...C,
         ...B
-      }[ot] === st;
+      }[st] === ft;
     }) ? [
       ...g,
       Y,
@@ -10805,19 +10805,19 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
     const C = [];
     let R = 0, B = 0, M = 0, g;
     const j = _.length;
-    for (let ot = 0; ot < j; ot++) {
-      const st = _[ot];
+    for (let st = 0; st < j; st++) {
+      const ft = _[st];
       if (R === 0 && B === 0) {
-        if (st === Fd) {
-          C.push(_.slice(M, ot)), M = ot + 1;
+        if (ft === Fd) {
+          C.push(_.slice(M, st)), M = st + 1;
           continue;
         }
-        if (st === "/") {
-          g = ot;
+        if (ft === "/") {
+          g = st;
           continue;
         }
       }
-      st === "[" ? R++ : st === "]" ? R-- : st === "(" ? B++ : st === ")" && B--;
+      ft === "[" ? R++ : ft === "]" ? R-- : ft === "(" ? B++ : ft === ")" && B--;
     }
     const Y = C.length === 0 ? _ : _.slice(M);
     let F = Y, lt = !1;
@@ -10875,15 +10875,15 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
       modifiers: F,
       hasImportantModifier: lt,
       baseClassName: ut,
-      maybePostfixModifierPosition: ot
+      maybePostfixModifierPosition: st
     } = m(j);
     if (Y) {
       M = j + (M.length > 0 ? " " + M : M);
       continue;
     }
-    let st = !!ot, At = o(st ? ut.substring(0, ot) : ut);
+    let ft = !!st, At = o(ft ? ut.substring(0, st) : ut);
     if (!At) {
-      if (!st) {
+      if (!ft) {
         M = j + (M.length > 0 ? " " + M : M);
         continue;
       }
@@ -10891,13 +10891,13 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
         M = j + (M.length > 0 ? " " + M : M);
         continue;
       }
-      st = !1;
+      ft = !1;
     }
     const G = F.length === 0 ? "" : F.length === 1 ? F[0] : C(F).join(":"), w = lt ? G + Hf : G, Z = w + At;
     if (R.indexOf(Z) > -1)
       continue;
     R.push(Z);
-    const I = _(At, st);
+    const I = _(At, ft);
     for (let at = 0; at < I.length; ++at) {
       const $ = I[at];
       R.push(w + $);
@@ -10933,19 +10933,19 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
 }, Gv = [], kt = (f) => {
   const y = (m) => m[f] || Gv;
   return y.isThemeGetter = !0, y;
-}, mm = /^\[(?:(\w[\w-]*):)?(.+)\]$/i, ym = /^\((?:(\w[\w-]*):)?(.+)\)$/i, wv = /^\d+\/\d+$/, Xv = /^(\d+(\.\d+)?)?(xs|sm|md|lg|xl)$/, Qv = /\d+(%|px|r?em|[sdl]?v([hwib]|min|max)|pt|pc|in|cm|mm|cap|ch|ex|r?lh|cq(w|h|i|b|min|max))|\b(calc|min|max|clamp)\(.+\)|^0$/, Vv = /^(rgba?|hsla?|hwb|(ok)?(lab|lch)|color-mix)\(.+\)$/, Lv = /^(inset_)?-?((\d+)?\.?(\d+)[a-z]+|0)_-?((\d+)?\.?(\d+)[a-z]+|0)/, Zv = /^(url|image|image-set|cross-fade|element|(repeating-)?(linear|radial|conic)-gradient)\(.+\)$/, Xa = (f) => wv.test(f), ft = (f) => !!f && !Number.isNaN(Number(f)), Rl = (f) => !!f && Number.isInteger(Number(f)), Df = (f) => f.endsWith("%") && ft(f.slice(0, -1)), ul = (f) => Xv.test(f), kv = () => !0, Kv = (f) => (
+}, mm = /^\[(?:(\w[\w-]*):)?(.+)\]$/i, ym = /^\((?:(\w[\w-]*):)?(.+)\)$/i, wv = /^\d+\/\d+$/, Xv = /^(\d+(\.\d+)?)?(xs|sm|md|lg|xl)$/, Qv = /\d+(%|px|r?em|[sdl]?v([hwib]|min|max)|pt|pc|in|cm|mm|cap|ch|ex|r?lh|cq(w|h|i|b|min|max))|\b(calc|min|max|clamp)\(.+\)|^0$/, Vv = /^(rgba?|hsla?|hwb|(ok)?(lab|lch)|color-mix)\(.+\)$/, Lv = /^(inset_)?-?((\d+)?\.?(\d+)[a-z]+|0)_-?((\d+)?\.?(\d+)[a-z]+|0)/, Zv = /^(url|image|image-set|cross-fade|element|(repeating-)?(linear|radial|conic)-gradient)\(.+\)$/, Xa = (f) => wv.test(f), ot = (f) => !!f && !Number.isNaN(Number(f)), Rl = (f) => !!f && Number.isInteger(Number(f)), Df = (f) => f.endsWith("%") && ot(f.slice(0, -1)), ul = (f) => Xv.test(f), kv = () => !0, Kv = (f) => (
   // `colorFunctionRegex` check is necessary because color functions can have percentages in them which which would be incorrectly classified as lengths.
   // For example, `hsl(0 0% 0%)` would be classified as a length without this check.
   // I could also use lookbehind assertion in `lengthUnitRegex` but that isn't supported widely enough.
   Qv.test(f) && !Vv.test(f)
-), hm = () => !1, Jv = (f) => Lv.test(f), Wv = (f) => Zv.test(f), $v = (f) => !Q(f) && !V(f), Fv = (f) => Qa(f, pm, hm), Q = (f) => mm.test(f), Pl = (f) => Qa(f, bm, Kv), Uf = (f) => Qa(f, l0, ft), Pd = (f) => Qa(f, vm, hm), Iv = (f) => Qa(f, gm, Wv), ai = (f) => Qa(f, Sm, Jv), V = (f) => ym.test(f), jn = (f) => Va(f, bm), Pv = (f) => Va(f, a0), tm = (f) => Va(f, vm), t0 = (f) => Va(f, pm), e0 = (f) => Va(f, gm), ni = (f) => Va(f, Sm, !0), Qa = (f, y, m) => {
+), hm = () => !1, Jv = (f) => Lv.test(f), Wv = (f) => Zv.test(f), $v = (f) => !Q(f) && !V(f), Fv = (f) => Qa(f, pm, hm), Q = (f) => mm.test(f), Pl = (f) => Qa(f, bm, Kv), Uf = (f) => Qa(f, l0, ot), Pd = (f) => Qa(f, vm, hm), Iv = (f) => Qa(f, gm, Wv), ai = (f) => Qa(f, Sm, Jv), V = (f) => ym.test(f), jn = (f) => Va(f, bm), Pv = (f) => Va(f, a0), tm = (f) => Va(f, vm), t0 = (f) => Va(f, pm), e0 = (f) => Va(f, gm), ni = (f) => Va(f, Sm, !0), Qa = (f, y, m) => {
   const o = mm.exec(f);
   return o ? o[1] ? y(o[1]) : m(o[2]) : !1;
 }, Va = (f, y, m = !1) => {
   const o = ym.exec(f);
   return o ? o[1] ? y(o[1]) : m : !1;
 }, vm = (f) => f === "position" || f === "percentage", gm = (f) => f === "image" || f === "url", pm = (f) => f === "length" || f === "size" || f === "bg-size", bm = (f) => f === "length", l0 = (f) => f === "number", a0 = (f) => f === "family-name", Sm = (f) => f === "shadow", n0 = () => {
-  const f = kt("color"), y = kt("font"), m = kt("text"), o = kt("font-weight"), _ = kt("tracking"), C = kt("leading"), R = kt("breakpoint"), B = kt("container"), M = kt("spacing"), g = kt("radius"), j = kt("shadow"), Y = kt("inset-shadow"), F = kt("text-shadow"), lt = kt("drop-shadow"), ut = kt("blur"), ot = kt("perspective"), st = kt("aspect"), At = kt("ease"), G = kt("animate"), w = () => ["auto", "avoid", "all", "avoid-page", "page", "left", "right", "column"], Z = () => [
+  const f = kt("color"), y = kt("font"), m = kt("text"), o = kt("font-weight"), _ = kt("tracking"), C = kt("leading"), R = kt("breakpoint"), B = kt("container"), M = kt("spacing"), g = kt("radius"), j = kt("shadow"), Y = kt("inset-shadow"), F = kt("text-shadow"), lt = kt("drop-shadow"), ut = kt("blur"), st = kt("perspective"), ft = kt("aspect"), At = kt("ease"), G = kt("animate"), w = () => ["auto", "avoid", "all", "avoid-page", "page", "left", "right", "column"], Z = () => [
     "center",
     "top",
     "bottom",
@@ -10979,14 +10979,14 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
     g,
     V,
     Q
-  ], q = () => ["", ft, jn, Pl], W = () => ["solid", "dashed", "dotted", "double"], tt = () => ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"], K = () => [ft, Df, tm, Pd], wt = () => [
+  ], q = () => ["", ot, jn, Pl], W = () => ["solid", "dashed", "dotted", "double"], tt = () => ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"], K = () => [ot, Df, tm, Pd], wt = () => [
     // Deprecated since Tailwind CSS v4.0.0
     "",
     "none",
     ut,
     V,
     Q
-  ], Et = () => ["none", ft, V, Q], Be = () => ["none", ft, V, Q], il = () => [ft, V, Q], cl = () => [Xa, "full", ...L()];
+  ], Et = () => ["none", ot, V, Q], Be = () => ["none", ot, V, Q], il = () => [ot, V, Q], cl = () => [Xa, "full", ...L()];
   return {
     cacheSize: 500,
     theme: {
@@ -11005,7 +11005,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
       perspective: ["dramatic", "near", "normal", "midrange", "distant", "none"],
       radius: [ul],
       shadow: [ul],
-      spacing: ["px", ft],
+      spacing: ["px", ot],
       text: [ul],
       "text-shadow": [ul],
       tracking: ["tighter", "tight", "normal", "wide", "wider", "widest"]
@@ -11019,7 +11019,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/aspect-ratio
        */
       aspect: [{
-        aspect: ["auto", "square", Xa, Q, V, st]
+        aspect: ["auto", "square", Xa, Q, V, ft]
       }],
       /**
        * Container
@@ -11032,7 +11032,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/columns
        */
       columns: [{
-        columns: [ft, Q, V, B]
+        columns: [ot, Q, V, B]
       }],
       /**
        * Break After
@@ -11263,21 +11263,21 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/flex
        */
       flex: [{
-        flex: [ft, Xa, "auto", "initial", "none", Q]
+        flex: [ot, Xa, "auto", "initial", "none", Q]
       }],
       /**
        * Flex Grow
        * @see https://tailwindcss.com/docs/flex-grow
        */
       grow: [{
-        grow: ["", ft, V, Q]
+        grow: ["", ot, V, Q]
       }],
       /**
        * Flex Shrink
        * @see https://tailwindcss.com/docs/flex-shrink
        */
       shrink: [{
-        shrink: ["", ft, V, Q]
+        shrink: ["", ot, V, Q]
       }],
       /**
        * Order
@@ -11754,7 +11754,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/line-clamp
        */
       "line-clamp": [{
-        "line-clamp": [ft, "none", V, Uf]
+        "line-clamp": [ot, "none", V, Uf]
       }],
       /**
        * Line Height
@@ -11827,7 +11827,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/text-decoration-thickness
        */
       "text-decoration-thickness": [{
-        decoration: [ft, "from-font", "auto", V, Pl]
+        decoration: [ot, "from-font", "auto", V, Pl]
       }],
       /**
        * Text Decoration Color
@@ -11841,7 +11841,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/text-underline-offset
        */
       "underline-offset": [{
-        "underline-offset": [ft, "auto", V, Q]
+        "underline-offset": [ot, "auto", V, Q]
       }],
       /**
        * Text Transform
@@ -12307,14 +12307,14 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/outline-offset
        */
       "outline-offset": [{
-        "outline-offset": [ft, V, Q]
+        "outline-offset": [ot, V, Q]
       }],
       /**
        * Outline Width
        * @see https://tailwindcss.com/docs/outline-width
        */
       "outline-w": [{
-        outline: ["", ft, jn, Pl]
+        outline: ["", ot, jn, Pl]
       }],
       /**
        * Outline Color
@@ -12389,7 +12389,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://github.com/tailwindlabs/tailwindcss/blob/v4.0.0/packages/tailwindcss/src/utilities.ts#L4158
        */
       "ring-offset-w": [{
-        "ring-offset": [ft, Pl]
+        "ring-offset": [ot, Pl]
       }],
       /**
        * Ring Offset Color
@@ -12433,7 +12433,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/opacity
        */
       opacity: [{
-        opacity: [ft, V, Q]
+        opacity: [ot, V, Q]
       }],
       /**
        * Mix Blend Mode
@@ -12468,7 +12468,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/mask-image
        */
       "mask-image-linear-pos": [{
-        "mask-linear": [ft]
+        "mask-linear": [ot]
       }],
       "mask-image-linear-from-pos": [{
         "mask-linear-from": K()
@@ -12582,7 +12582,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
         "mask-radial-at": Z()
       }],
       "mask-image-conic-pos": [{
-        "mask-conic": [ft]
+        "mask-conic": [ot]
       }],
       "mask-image-conic-from-pos": [{
         "mask-conic-from": K()
@@ -12673,14 +12673,14 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/brightness
        */
       brightness: [{
-        brightness: [ft, V, Q]
+        brightness: [ot, V, Q]
       }],
       /**
        * Contrast
        * @see https://tailwindcss.com/docs/contrast
        */
       contrast: [{
-        contrast: [ft, V, Q]
+        contrast: [ot, V, Q]
       }],
       /**
        * Drop Shadow
@@ -12708,35 +12708,35 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/grayscale
        */
       grayscale: [{
-        grayscale: ["", ft, V, Q]
+        grayscale: ["", ot, V, Q]
       }],
       /**
        * Hue Rotate
        * @see https://tailwindcss.com/docs/hue-rotate
        */
       "hue-rotate": [{
-        "hue-rotate": [ft, V, Q]
+        "hue-rotate": [ot, V, Q]
       }],
       /**
        * Invert
        * @see https://tailwindcss.com/docs/invert
        */
       invert: [{
-        invert: ["", ft, V, Q]
+        invert: ["", ot, V, Q]
       }],
       /**
        * Saturate
        * @see https://tailwindcss.com/docs/saturate
        */
       saturate: [{
-        saturate: [ft, V, Q]
+        saturate: [ot, V, Q]
       }],
       /**
        * Sepia
        * @see https://tailwindcss.com/docs/sepia
        */
       sepia: [{
-        sepia: ["", ft, V, Q]
+        sepia: ["", ot, V, Q]
       }],
       /**
        * Backdrop Filter
@@ -12763,56 +12763,56 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/backdrop-brightness
        */
       "backdrop-brightness": [{
-        "backdrop-brightness": [ft, V, Q]
+        "backdrop-brightness": [ot, V, Q]
       }],
       /**
        * Backdrop Contrast
        * @see https://tailwindcss.com/docs/backdrop-contrast
        */
       "backdrop-contrast": [{
-        "backdrop-contrast": [ft, V, Q]
+        "backdrop-contrast": [ot, V, Q]
       }],
       /**
        * Backdrop Grayscale
        * @see https://tailwindcss.com/docs/backdrop-grayscale
        */
       "backdrop-grayscale": [{
-        "backdrop-grayscale": ["", ft, V, Q]
+        "backdrop-grayscale": ["", ot, V, Q]
       }],
       /**
        * Backdrop Hue Rotate
        * @see https://tailwindcss.com/docs/backdrop-hue-rotate
        */
       "backdrop-hue-rotate": [{
-        "backdrop-hue-rotate": [ft, V, Q]
+        "backdrop-hue-rotate": [ot, V, Q]
       }],
       /**
        * Backdrop Invert
        * @see https://tailwindcss.com/docs/backdrop-invert
        */
       "backdrop-invert": [{
-        "backdrop-invert": ["", ft, V, Q]
+        "backdrop-invert": ["", ot, V, Q]
       }],
       /**
        * Backdrop Opacity
        * @see https://tailwindcss.com/docs/backdrop-opacity
        */
       "backdrop-opacity": [{
-        "backdrop-opacity": [ft, V, Q]
+        "backdrop-opacity": [ot, V, Q]
       }],
       /**
        * Backdrop Saturate
        * @see https://tailwindcss.com/docs/backdrop-saturate
        */
       "backdrop-saturate": [{
-        "backdrop-saturate": [ft, V, Q]
+        "backdrop-saturate": [ot, V, Q]
       }],
       /**
        * Backdrop Sepia
        * @see https://tailwindcss.com/docs/backdrop-sepia
        */
       "backdrop-sepia": [{
-        "backdrop-sepia": ["", ft, V, Q]
+        "backdrop-sepia": ["", ot, V, Q]
       }],
       // --------------
       // --- Tables ---
@@ -12881,7 +12881,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/transition-duration
        */
       duration: [{
-        duration: [ft, "initial", V, Q]
+        duration: [ot, "initial", V, Q]
       }],
       /**
        * Transition Timing Function
@@ -12895,7 +12895,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/transition-delay
        */
       delay: [{
-        delay: [ft, V, Q]
+        delay: [ot, V, Q]
       }],
       /**
        * Animation
@@ -12919,7 +12919,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/perspective
        */
       perspective: [{
-        perspective: [ot, V, Q]
+        perspective: [st, V, Q]
       }],
       /**
        * Perspective Origin
@@ -13339,7 +13339,7 @@ const Jd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, Wd = fm, g
        * @see https://tailwindcss.com/docs/stroke-width
        */
       "stroke-w": [{
-        stroke: [ft, jn, Pl, Uf]
+        stroke: [ot, jn, Pl, Uf]
       }],
       /**
        * Stroke
@@ -13710,8 +13710,8 @@ function T0({
   }
   async function F(lt) {
     if (lt.preventDefault(), m) return;
-    const ut = new FormData(lt.currentTarget), ot = (G) => String(ut.get(G) || "").trim(), st = [ot("first"), ot("second")], At = ot("user");
-    if (Y(), !At || st.some((G) => !G) || st[0].toLowerCase() === st[1].toLowerCase()) {
+    const ut = new FormData(lt.currentTarget), st = (G) => String(ut.get(G) || "").trim(), ft = [st("first"), st("second")], At = st("user");
+    if (Y(), !At || ft.some((G) => !G) || ft[0].toLowerCase() === ft[1].toLowerCase()) {
       B("Enter your username and two different hosts.");
       return;
     }
@@ -13721,7 +13721,7 @@ function T0({
     try {
       const G = await window.__TAURI__.core.invoke(
         "test_ssh_access",
-        { user: At, hosts: st, key: f, certificate: !!y }
+        { user: At, hosts: ft, key: f, certificate: !!y }
       );
       C(G), B(
         G.length === 1 ? "Stopped after the first failed login. Second host skipped." : "Both connection attempts finished."
@@ -13860,13 +13860,13 @@ function A0(f, y) {
   function ut(G) {
     return [...y.get(G) ?? []].filter((Z) => !_(Z)).sort((Z, I) => Date.parse(I.notAfter) - Date.parse(Z.notAfter))[0] ?? null;
   }
-  function ot(G) {
+  function st(G) {
     if (_(G))
       return { label: "Expired", className: "expired" };
     const w = B(G);
     return w.length ? w.some((I) => ut(I.id)?.thumbprint?.toLowerCase() === G.thumbprint?.toLowerCase()) ? { label: "Current", className: "good" } : { label: "Replaced / older", className: "warning" } : j(G) ? { label: "OpenBao-issued", className: "warning" } : { label: "Not managed by this app", className: "neutral" };
   }
-  function st(G, w = 14) {
+  function ft(G, w = 14) {
     const Z = Date.parse(G.notAfter);
     return !Number.isNaN(Z) && Z > Date.now() && Z <= Date.now() + w * 24 * 60 * 60 * 1e3;
   }
@@ -13885,8 +13885,8 @@ function A0(f, y) {
     pkiMountForCertificate: g,
     isAppManageableCertificate: Y,
     tlsReadiness: lt,
-    certificateLifecycle: ot,
-    expiringSoon: st,
+    certificateLifecycle: st,
+    expiringSoon: ft,
     configuredProfileLabel: At
   };
 }
@@ -13904,7 +13904,7 @@ function ta({ title: f, detail: y, children: m }) {
   return /* @__PURE__ */ E.createElement(g0, null, /* @__PURE__ */ E.createElement(p0, null, /* @__PURE__ */ E.createElement(b0, null, f), y && /* @__PURE__ */ E.createElement(S0, null, y)), /* @__PURE__ */ E.createElement(E0, { className: "space-y-4" }, m));
 }
 function M0() {
-  const [f, y] = et.useState(null), [m, o] = et.useState("Windows"), [_, C] = et.useState(""), [R, B] = et.useState(!1), [M, g] = et.useState(!1), [j, Y] = et.useState("9a"), [F, lt] = et.useState("eccp256"), [ut, ot] = et.useState("once"), [st, At] = et.useState("cached"), G = et.useRef(0), w = et.useRef(!1);
+  const [f, y] = et.useState(null), [m, o] = et.useState("Windows"), [_, C] = et.useState(""), [R, B] = et.useState(!1), [M, g] = et.useState(!1), [j, Y] = et.useState("9a"), [F, lt] = et.useState("eccp256"), [ut, st] = et.useState("once"), [ft, At] = et.useState("never"), G = et.useRef(0), w = et.useRef(!1);
   async function Z() {
     const A = ++G.current;
     try {
@@ -13958,7 +13958,7 @@ function M0() {
   function H(A, s = null) {
     const T = s?.slot || j;
     confirm(
-      s ? s.certificate ? "Reuse the key in " + T + " and replace certificate " + s.certificate.serialNumber + "?" : "Resume with the existing key in " + T + " for " + A.label + "? This sends a new request. Check OpenBao for an earlier issuance first." : "Generate a new " + F + " key in " + T + "? PIN " + ut + ", touch " + st + ". Interrupted issuance may leave a key on the card."
+      s ? s.certificate ? "Reuse the key in " + T + " and replace certificate " + s.certificate.serialNumber + "?" : "Resume with the existing key in " + T + " for " + A.label + "? This sends a new request. Check OpenBao for an earlier issuance first." : "Generate a new " + F + " key in " + T + "? PIN " + ut + ", touch " + ft + ". Interrupted issuance may leave a key on the card."
     ) && I(async () => {
       let D;
       try {
@@ -13968,7 +13968,7 @@ function M0() {
             slot: T,
             algorithm: F,
             pinPolicy: ut,
-            touchPolicy: st,
+            touchPolicy: ft,
             replaceExisting: !!s,
             expectedThumbprint: s?.certificate?.thumbprint ?? null
           }
@@ -14142,7 +14142,7 @@ function M0() {
         {
           title: "PIN policy",
           value: ut,
-          set: ot,
+          set: st,
           items: ["once", "always", "default", "never"]
         }
       ),
@@ -14150,13 +14150,14 @@ function M0() {
         ui,
         {
           title: "Touch policy",
-          value: st,
+          value: ft,
           set: At,
-          items: ["cached", "always", "default", "never"]
+          items: ["never", "cached", "always", "default"]
         }
       )
     )),
     j !== "9a" && /* @__PURE__ */ E.createElement("p", { role: "alert" }, "Use 9a for browser authentication and SSH export."),
+    !S?.hasPrivateKey && !S?.certificate && ft === "never" && /* @__PURE__ */ E.createElement("p", null, "While the card is unlocked, apps can use this key without a touch."),
     !S?.hasPrivateKey && ut === "never" && /* @__PURE__ */ E.createElement("p", { role: "alert" }, "This permits use without PIN verification."),
     S && (S.hasPrivateKey || S.certificate) && /* @__PURE__ */ E.createElement("p", null, "Existing key policies stay unchanged. Renew installed certificates below."),
     S?.hasPrivateKey && !S.certificate && /* @__PURE__ */ E.createElement(

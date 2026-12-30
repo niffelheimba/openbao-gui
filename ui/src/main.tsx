@@ -62,7 +62,7 @@ function App() {
   const [slot, selectSlot] = useState("9a"),
     [algorithm, algo] = useState("eccp256"),
     [pinPolicy, pin] = useState("once"),
-    [touchPolicy, touch] = useState("cached");
+    [touchPolicy, touch] = useState("never");
   const generation = useRef(0),
     active = useRef(false);
   async function refresh() {
@@ -466,7 +466,7 @@ function App() {
                     title="Touch policy"
                     value={touchPolicy}
                     set={touch}
-                    items={["cached", "always", "default", "never"]}
+                    items={["never", "cached", "always", "default"]}
                   />
                 </fieldset>
               </div>
@@ -474,6 +474,9 @@ function App() {
                 <p role="alert">
                   Use 9a for browser authentication and SSH export.
                 </p>
+              )}
+              {!chosen?.hasPrivateKey && !chosen?.certificate && touchPolicy === "never" && (
+                <p>While the card is unlocked, apps can use this key without a touch.</p>
               )}
               {!chosen?.hasPrivateKey && pinPolicy === "never" && (
                 <p role="alert">This permits use without PIN verification.</p>

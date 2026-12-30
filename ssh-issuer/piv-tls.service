@@ -1,0 +1,14 @@
+[Unit]
+Description=Renew pilot HTTPS certificate
+After=network-online.target piv-rotate.service piv-reader.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/piv-renew-tls
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/etc/piv-issuer
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+LimitCORE=0

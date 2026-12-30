@@ -40,3 +40,10 @@ test("Interactive operations use the native SDK and only inventory reaches the C
     /Process.Start|Console.ReadLine|Environment.GetEnvironmentVariable/,
   );
 });
+
+test("New PIV keys default to PIN once and touch never", () => {
+  const form = read("ui/src/main.tsx");
+  assert.match(form, /\[pinPolicy, pin\] = useState\("once"\)/);
+  assert.match(form, /\[touchPolicy, touch\] = useState\("never"\)/);
+  assert.match(form, /without a touch/);
+});

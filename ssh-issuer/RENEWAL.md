@@ -100,3 +100,47 @@ Monitor systemctl list-timers piv-reader.timer and journalctl -u piv-reader.
 Keep forced tests more than two minutes apart because issuer startup is
 rate limited. Stop and disable piv-reader.timer before manual rollback.
 Rotation of directory credentials does not extend TLS certificates.
+
+## Automatic certificate renewal for the Northlake pilot
+
+Both 30-day leaves use their original, signed public CSRs. Two separate
+piv-pilot AppRoles return one-use, 120-second tokens without the default
+policy. Each exact sign path permits update only. Require and pin every
+field in allowed_parameters and required_parameters, including the full
+LF-normalized CSR (trim only outside the PEM), common_name, the desktop
+email alt_names and integer ttl 2592000. Pin the integer, not a duration
+string. Reject changed requests before enabling either job. The ongoing
+bootstrap credentials can reissue the same public identity until revoked.
+Keep them out of Git. Revoke the relevant SecretID accessor on retirement.
+Reprovision after a key, CA, CSR, account or hostname change.
+
+- Issuer: install renew-tls.py as /usr/local/sbin/piv-renew-tls (0700 root),
+  the root-only login JSON as /etc/piv-issuer/tls-approle.json (0600), and
+  piv-tls.service and piv-tls.timer in /etc/systemd/system. Enable the timer
+  after daemon-reload. Check systemctl list-timers piv-tls.timer and
+  journalctl -u piv-tls.service. At ten days remaining the daily job signs
+  tls.csr, checks key, hostname, lifetime and CA, atomically installs the
+  public chain (0644), restarts the issuer and verifies the live leaf.
+  Failed activation restores the prior public chain. The server key stays
+  separate. Allow more than two minutes between forced restarts.
+- Windows: the pilot stores the approved CSR parameters (request), first
+  leaf PEM (original), client CA PEM (ca) and on-card decimal serial (cardId)
+  in leaf.json beside Renew-PivLeaf.ps1 under the user's LocalAppData
+  Northlake/PivRenewal folder. identity.dpapi holds the login JSON encrypted
+  for that Windows user. Never copy it to another account. Run
+  Install-PivRenewalTask.ps1 as that user after provisioning. The task runs
+  at logon and daily while signed in, retrying transient failures. It needs
+  signed PowerShell 7 (Program Files or the installed Codex runtime).
+  Check Get-ScheduledTaskInfo Northlake-PIV-Leaf-Renewal. Within ten days
+  of expiry it validates the replacement against the original identity,
+  pinned CA and smart-card public key. It links the Windows certificate
+  to the same smart-card provider, updates the two WinCryptSSHAgent aliases
+  and archives the prior Windows certificate. Keep the agent mapping and
+  managed public files together. The scheduled task never imports to PIV.
+  To stop, disable the task. An archived certificate can be unarchived in
+  Current User Personal with the corresponding prior agent alias restored.
+
+The on-card certificate stays unchanged. Other PCs, direct PIV readers,
+and clients that rely on the on-card certificate may still see the old
+expiry. Replacing that object requires a separate management operation.
+Renewal cannot extend the issuing CAs. Check their lifetimes separately.

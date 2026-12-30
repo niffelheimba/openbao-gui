@@ -1,0 +1,10 @@
+[Unit]
+Description=Check issuer HTTPS leaf daily
+
+[Timer]
+OnBootSec=25min
+OnUnitActiveSec=24h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

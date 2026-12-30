@@ -157,3 +157,9 @@ Optional roadmap items include Office and internal code-signing pilots, addition
 ### Issue and renew from Windows OpenSSH
 
 The SSH issuer checks live Kanidm group membership for every new certificate. The [Windows on-demand setup](ssh-issuer/RENEWAL.md) shows how to opt in once for trusted hosts. The helper runs without displaying the desktop. It reuses a verified certificate until the final five minutes of its 45-minute lifetime. Automatic enrollment never stores a PIN, and Windows or your agent may ask separately. This applies to the Windows OpenSSH client used by Codex, terminals and compatible editors.
+
+New PIV keys default to PIN Once and Touch Never. Applications can request
+signatures while the card remains authorized without another touch. Select
+Cached or Always before generation if physical approval is required.
+Existing policies remain fixed. [Pilot certificate renewal](ssh-issuer/RENEWAL.md)
+reuses the existing key and updates only the Windows client certificate.
