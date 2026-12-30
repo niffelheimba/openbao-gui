@@ -191,7 +191,15 @@ function App() {
       );
     }, "Use the native Windows PIV prompt and touch the key if it blinks.");
   }
-  function cert(c, device = null) {
+  const primary = [];
+  const other = [];
+  for (const c of personal) {
+    const origin = helpers.inventoryOrigin(c);
+    if (origin) primary.push({ c, origin });
+    else other.push(c);
+  }
+
+  function cert(c, device = null, origin = null) {
     const mount = helpers.pkiMountForCertificate(c);
     const managed = helpers.isAppManageableCertificate(c);
     const expired = helpers.isExpired(c);
@@ -237,7 +245,10 @@ function App() {
     }
     return (
       <article key={c.thumbprint}>
-        <strong>{c.simpleName || c.subject}</strong>
+        <div className="cert-heading">
+          <strong>{c.simpleName || c.subject || c.thumbprint}</strong>
+          {origin && <span>{origin}</span>}
+        </div>
         <p>
           {helpers.certificateLifecycle(c).label} · {readiness.label}{" "}
           {helpers.expiringSoon(c) && "· Expires soon"}
@@ -247,7 +258,9 @@ function App() {
           {c.hasPrivateKey ? "Private key available" : "Certificate only"}
         </p>
         <p>Expires {helpers.formatCertificateDate(c.notAfter)}</p>
-        <p>{helpers.configuredProfileLabel(c)}</p>
+        {(device || (origin && origin !== "Self-issued")) && (
+          <p>{helpers.configuredProfileLabel(c)}</p>
+        )}
         {readiness.message && <p role="alert">{readiness.message}</p>}
         <details>
           <summary>Certificate details</summary>
@@ -409,14 +422,31 @@ function App() {
             </Section>
             <Section
               title="Installed certificates"
-              detail="Current user · Personal"
+              detail="Windows · Current user · Personal"
             >
-              {errors[1] ||
-                personal
-                  .filter((c) => c.hasPrivateKey || c.ekuOids?.length)
-                  .map((c) => cert(c))}
-              {!errors[1] && !personal.length && (
+              {errors[1] ? (
+                <p role="alert">{errors[1]}</p>
+              ) : !personal.length ? (
                 <p>No personal certificates.</p>
+              ) : (
+                <>
+                  <div className="cert-list">
+                    <h2 className="cert-label">
+                      {status.deploymentName || "OpenBao"} and self-issued
+                      <span>{primary.length}</span>
+                    </h2>
+                    {primary.map(({ c, origin }) => cert(c, null, origin))}
+                    {!primary.length && <p>No matching certificates installed.</p>}
+                  </div>
+                  {other.length > 0 && (
+                    <details className="other-certs">
+                      <summary>
+                        Not managed by this app <span>{other.length}</span>
+                      </summary>
+                      {other.map((c) => cert(c))}
+                    </details>
+                  )}
+                </>
               )}
             </Section>
           </>

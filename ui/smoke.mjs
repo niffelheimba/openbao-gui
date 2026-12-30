@@ -55,7 +55,13 @@ const replies = {
       refreshable: true,
     },
   ],
-  list_all_personal_certificates: [cert],
+  list_all_personal_certificates: [
+    cert,
+    { ...cert, issuer: "CN=Northlake PIV Pilot Client CA", simpleName: "Card leaf", thumbprint: "AA" },
+    { ...cert, issuer: "CN=Local", subject: "CN=Local", simpleName: "Local", thumbprint: "BB" },
+    { ...cert, issuer: "CN=Vendor", subject: "CN=Service", simpleName: "Service", thumbprint: "DD", hasPrivateKey: false, ekuOids: [] },
+    { ...cert, issuer: "CN=Vendor", subject: "CN=Former", simpleName: "Former", thumbprint: "EE", notAfter: "2020-01-01" },
+  ],
   list_yubikey_certificates: [
     {
       slot: "9a",
@@ -124,6 +130,19 @@ for (const [title, expected] of [
     document.body.textContent.slice(0, 550),
   );
   assert.equal(document.querySelectorAll("input[type=password]").length, 0);
+  if (title === "Windows") {
+    const list = document.querySelector(".cert-list");
+    assert.equal(list.querySelectorAll("article").length, 3);
+    assert.match(list.textContent, /Card leaf/);
+    assert.match(list.textContent, /Self-issued/);
+    const others = document.querySelector(".other-certs");
+    assert.equal(others.open, false);
+    others.querySelector("summary").click();
+    assert.equal(others.open, true);
+    assert.equal(others.querySelectorAll("article").length, 2);
+    assert.match(others.textContent, /Remove expired copy/);
+    others.querySelector("summary").click();
+  }
   if (title === "SSH keys") {
     const digest = await crypto.subtle.digest(
       "SHA-256",

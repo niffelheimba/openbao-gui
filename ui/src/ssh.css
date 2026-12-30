@@ -128,3 +128,31 @@
     }
   }
 }
+
+.cert-heading, .cert-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.cert-heading strong { overflow-wrap: anywhere; }
+.cert-label, .other-certs > summary {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.cert-heading span, .cert-label span, .other-certs > summary span {
+  background: var(--accent);
+  color: var(--foreground);
+  border-radius: 0.4rem;
+  padding: 0.14rem 0.48rem;
+  font-size: 0.77rem;
+  font-weight: 500;
+}
+.cert-list > article, .other-certs > article { margin-top: 1rem; }
+.other-certs {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+.other-certs > summary { cursor: pointer; padding-block: 0.4rem; }
+.other-certs > summary span { margin-left: 0.35rem; }

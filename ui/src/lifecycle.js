@@ -102,6 +102,20 @@ export function inventory(status, certificateStatuses) {
     );
   }
 
+  // Display grouping only. Profile usage matches alone include unrelated
+  // Windows credentials when signed out. Do not infer enrollment rights here.
+  function inventoryOrigin(c) {
+    const issuer = c.issuer?.trim().toLowerCase();
+    if (issuer && issuer === c.subject?.trim().toLowerCase()) return "Self-issued";
+    const known = c.thumbprint && [...certificateStatuses.values()].some((list) =>
+      list.some((item) => item.thumbprint?.toLowerCase() === c.thumbprint.toLowerCase()),
+    );
+    if (known || isKnownOpenBaoIssuer(c) || /\bnorthlake\b/i.test(issuer || "")) {
+      return status.deploymentName || "OpenBao";
+    }
+    return null;
+  }
+
   function profileEkuWarning(certificate, profile) {
     const expected = profileExpectedEkus(profile);
     if (!expected.length) return "";
@@ -196,6 +210,7 @@ export function inventory(status, certificateStatuses) {
     matchingConfiguredProfiles,
     pkiMountForCertificate,
     isAppManageableCertificate,
+    inventoryOrigin,
     tlsReadiness,
     certificateLifecycle,
     expiringSoon,
