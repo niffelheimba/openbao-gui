@@ -156,3 +156,19 @@
 }
 .other-certs > summary { cursor: pointer; padding-block: 0.4rem; }
 .other-certs > summary span { margin-left: 0.35rem; }
+
+.key-location {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.key-location > button {
+  flex: 1 1 10rem;
+  min-height: 2.7rem;
+}
+.slot-summary {
+  border-left: 3px solid var(--border);
+  padding-left: 1rem;
+  overflow-wrap: anywhere;
+}
+.slot-summary p { margin-block: 0.5rem; }

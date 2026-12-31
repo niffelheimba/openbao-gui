@@ -1,6 +1,6 @@
 # Offline regression check. Mock the registry, home and executable. Never connect.
 $ErrorActionPreference='Stop'
-$root=New-Item -Type Directory -Path (Join-Path $PSScriptRoot "../target/SSH test $([guid]::NewGuid())") -Force
+$root=New-Item -Type Directory -Path (Join-Path $env:TEMP "ssh-test-$([guid]::NewGuid())") -Force
 try {
     $source=Get-Content "$PSScriptRoot/Enable-PivSsh.ps1" -Raw
     $source=$source.Replace("[Environment]::GetFolderPath('UserProfile')",'$root.FullName')
@@ -14,9 +14,11 @@ try {
     [IO.Directory]::CreateDirectory((Split-Path $config))|Out-Null
     $prior="Host other.invalid`n    User unchanged`n"
     [IO.File]::WriteAllText($config,$prior)
-    $argsForPilot=@{Principal='pilot';Hosts=@('pilot.invalid','*.lab.invalid');Client=$program}
+    $argsForPilot=@{Principal='pilot';Hosts=@('pilot.invalid','*.lab.invalid');Client=$program;TrustedHostKeys=@('SHA256:'+('A'*43))}
     & $install @argsForPilot
     & $install @argsForPilot
+    $pinFile=Join-Path $root '.ssh/northlake-piv-hosts.sha256'
+    if (([IO.File]::ReadAllText($pinFile)).Trim() -cne ('SHA256:'+('A'*43))) {throw 'Host pin missing'}
     $copy=Join-Path $root 'test.config'
     $rendered=[IO.File]::ReadAllText($config).Replace('openbao-certificate-client.exe','result.cmd')
     if (!$rendered.Contains('result.cmd') -or !$rendered.EndsWith($prior)) { throw 'Unexpected changes outside hook' }
@@ -28,6 +30,8 @@ try {
             if ($LASTEXITCODE) {throw 'OpenSSH config parse failed'}
             if ($alias -eq 'other.invalid') {
                 if ($result -notmatch '(?m)^user unchanged\s*$' -or $result -match '9a-cert.pub'){throw 'Unexpected match'}
+            } elseif ($result -notmatch '(?m)^identityagent //\./pipe/northlake-piv-ssh-v1\s*$') {
+                throw 'Pilot agent not pinned'
             } elseif (!$status){
                 if ($result -notmatch '(?m)^pubkeyauthentication (true|yes)\s*$' -or $result -notmatch '9a-cert.pub'){ throw 'Successful hook did not select SSH certificate' }
             } elseif ($result -notmatch '(?m)^pubkeyauthentication (false|no)\s*$' -or $result -match '9a-cert.pub') {throw 'Renewal failure did not block authentication'}

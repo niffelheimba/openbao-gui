@@ -26,6 +26,25 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+func TestFixedWindow(t *testing.T) {
+	for _, v := range []struct {
+		after, before, now uint64
+		want               bool
+	}{
+		{970, 19000, 1000, true},
+		{970, 19000, 18999, true},
+		{970, 19000, 19000, false},
+		{970, 19001, 1000, false},
+		{939, 19000, 1000, false},
+		{1001, 19000, 1000, false},
+		{1100, 1000, 1200, false},
+	} {
+		if validWindow(v.after, v.before, v.now) != v.want {
+			t.Errorf("wrong certificate limit: %+v", v)
+		}
+	}
+}
+
 func TestAttestedIssuance(t *testing.T) {
 	now := time.Now()
 	generate := func() *ecdsa.PrivateKey {
@@ -100,6 +119,7 @@ func TestAttestedIssuance(t *testing.T) {
 		data, _ := json.Marshal(proof)
 		req := httptest.NewRequest("POST", "https://test.invalid/v1/enroll", bytes.NewReader(data))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-PIV-Window", "fixed-5h")
 		if auth {
 			req.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{identity}}}
 		}
@@ -151,7 +171,7 @@ func TestAttestedIssuance(t *testing.T) {
 		}
 		if r.Method != "POST" || r.URL.Path != "/v1/ssh/sign/piv" || r.Header.Get("X-Vault-Token") != "fixture-token" ||
 			json.NewDecoder(r.Body).Decode(&request) != nil || request.Key != strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) ||
-			request.Principal != "pilot" || request.Type != "user" || request.TTL != "45m" {
+			request.Principal != "pilot" || request.Type != "user" || request.TTL != "5h" {
 			http.Error(w, "bad signer request", 400)
 			return
 		}

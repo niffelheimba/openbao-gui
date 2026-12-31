@@ -97,13 +97,22 @@ func clientAuth(cert *x509.Certificate) bool {
 	return false
 }
 
+const desktopLifetime = 5 * time.Hour
+
+// OpenBao backdates ValidAfter. Bound remaining lifetime independently
+// so the backdate allowance can never be used as extra time.
+func validWindow(after, before, now uint64) bool {
+	return after <= now && now < before && before-after <= uint64(desktopLifetime/time.Second)+60 &&
+		before-now <= uint64(desktopLifetime/time.Second)
+}
+
 func (i issuer) verify(line, user string, key ssh.PublicKey) error {
 	pub, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
 	cert, ok := pub.(*ssh.Certificate)
 	if err != nil || !ok || len(options) != 0 || len(rest) != 0 || cert.CertType != ssh.UserCert ||
 		len(cert.ValidPrincipals) != 1 || cert.ValidPrincipals[0] != user ||
 		!bytes.Equal(cert.Key.Marshal(), key.Marshal()) || !bytes.Equal(cert.SignatureKey.Marshal(), i.ca.Marshal()) ||
-		len(cert.CriticalOptions) != 0 || cert.ValidBefore <= cert.ValidAfter || cert.ValidBefore-cert.ValidAfter > 3300 {
+		len(cert.CriticalOptions) != 0 || !validWindow(cert.ValidAfter, cert.ValidBefore, uint64(time.Now().Unix())) {
 		return denied
 	}
 	for name, value := range cert.Extensions {
@@ -116,7 +125,7 @@ func (i issuer) verify(line, user string, key ssh.PublicKey) error {
 
 func (i issuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.Method != "POST" || r.URL.Path != "/v1/enroll" || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || r.Header.Get("Content-Type") != "application/json" {
+	if r.Method != "POST" || r.URL.Path != "/v1/enroll" || r.Header.Get("X-PIV-Window") != "fixed-5h" || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || r.Header.Get("Content-Type") != "application/json" {
 		http.Error(w, "denied", 403)
 		return
 	}
@@ -160,7 +169,7 @@ func signer(cfg config, client *http.Client) func(context.Context, string, ssh.P
 		if err != nil || len(bytes.TrimSpace(token)) == 0 {
 			return "", denied
 		}
-		body, err := json.Marshal(map[string]any{"public_key": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "valid_principals": user, "cert_type": "user", "ttl": "45m", "extensions": map[string]string{"permit-pty": ""}})
+		body, err := json.Marshal(map[string]any{"public_key": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "valid_principals": user, "cert_type": "user", "ttl": "5h", "extensions": map[string]string{"permit-pty": ""}})
 		if err != nil {
 			return "", err
 		}

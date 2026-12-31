@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory,ParameterSetName="Add")][ValidatePattern('^[a-z_][a-z0-9_-]{0,62}$')][string]$Principal,
     [Parameter(Mandatory,ParameterSetName="Add")][string[]]$Hosts,
+    [Parameter(ParameterSetName="Add")][string[]]$TrustedHostKeys,
     [Parameter(ParameterSetName="Add")][string]$Client = "$env:LOCALAPPDATA\OpenBao Certificate Client\openbao-certificate-client.exe",
     [Parameter(Mandatory,ParameterSetName="Remove")][switch]$Remove
 )
@@ -42,9 +43,27 @@ if ($Remove) {
     }
     $exe = (Resolve-Path -LiteralPath $Client).Path.Replace('\','/')
     if ($exe -cnotmatch '^[A-Za-z]:/[A-Za-z0-9 _./-]+/openbao-certificate-client\.exe$') { throw 'Use a local desktop executable in a simple path.' }
-    if ($exe.Contains(' ')) { throw 'Windows SSH requires a path without spaces here. Use -Client with the pilot executable in Northlake\SshPilot.' }
+    if ($exe.Contains(' ')) {
+        # OpenSSH uses cmd.exe for this fixed Match command. Resolve the short
+        # name of the directory only; keep the exact executable and verify it.
+        $shell = New-Object -ComObject Scripting.FileSystemObject
+        $short = $shell.GetFolder((Split-Path $exe)).ShortPath.Replace('\','/') + '/openbao-certificate-client.exe'
+        if ($short -cnotmatch '^[A-Za-z]:/[A-Za-z0-9_~./-]+/openbao-certificate-client\.exe$' -or
+            (Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath $short).Hash) {
+            throw 'Set -Client to the same executable at a simple, space-free path.'
+        }
+        $exe = $short
+    }
     $policy = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Northlake\PivIssuer'
-    if ($policy.AutoRenew -ne 1 -or !$policy.Endpoint -or !$policy.CA) { throw 'Configure the trusted issuer and enable AutoRenew in 64-bit PowerShell first.' }
+    if (!$policy.Endpoint -or !$policy.CA) { throw 'Configure the trusted issuer in 64-bit PowerShell first.' }
+    $pinFile = Join-Path $folder 'northlake-piv-hosts.sha256'
+    if (!$TrustedHostKeys -and (Test-Path -LiteralPath $pinFile)) {
+        $TrustedHostKeys = @(Get-Content -LiteralPath $pinFile)
+    }
+    if (!$TrustedHostKeys -or $TrustedHostKeys.Count -gt 128) {throw 'Specify trusted SSH server fingerprints with -TrustedHostKeys. Verify them first.'}
+    foreach ($hash in $TrustedHostKeys) {
+        if ($hash -cnotmatch '^SHA256:[a-zA-Z0-9+/]{43}$'){throw 'Expected a SHA256 OpenSSH host fingerprint.'}
+    }
     $pattern = $Hosts -join ','
     # system() on Windows runs the static Match command via cmd.exe.
     # No hostname or remote command is interpolated into the exec argument.
@@ -56,12 +75,15 @@ if ($Remove) {
         '    PasswordAuthentication no'
         '    KbdInteractiveAuthentication no'
         '    ForwardAgent no'
+        '    HostKeyAlgorithms ssh-ed25519'
         '    IdentitiesOnly yes'
+        '    IdentityAgent //./pipe/northlake-piv-ssh-v1'
+        '    AddKeysToAgent no'
+        '    ControlMaster no'
+        '    ControlPath none'
         '    PubkeyAcceptedAlgorithms ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com'
         "Match originalhost $pattern user $Principal exec `"$exe --ensure-ssh $Principal`""
         '    PubkeyAuthentication yes'
-        # With a certificate-aware Windows agent this must be the advertised
-        # certificate, not the raw smart-card public key.
         '    IdentityFile ~/.ssh/northlake-9a-cert.pub'
         "Match originalhost $pattern"
         '    PubkeyAuthentication no'
@@ -71,15 +93,28 @@ if ($Remove) {
     $next = ($block -join "`r`n") + "`r`n" + $rest
 }
 
-if ($next -ceq $old) { return }
+$writePins = !$Remove -and (!(Test-Path -LiteralPath $pinFile) -or
+    (Get-Content -LiteralPath $pinFile -Raw).Trim() -cne ($TrustedHostKeys -join "`r`n"))
+if ($next -ceq $old -and !$writePins) { return }
 if (!$PSCmdlet.ShouldProcess($config, 'Update only the managed PIV SSH block')) { return }
 [IO.Directory]::CreateDirectory($folder) | Out-Null
 $temp = Join-Path $folder ([guid]::NewGuid().ToString())
 try {
+    if($writePins){
+        $pinStage = Join-Path $folder ([guid]::NewGuid().ToString())
+        try {
+            [IO.File]::WriteAllLines($pinStage,[string[]]$TrustedHostKeys,[text.encoding]::ASCII)
+            if(Test-Path -LiteralPath $pinFile){
+                if((Get-Item -LiteralPath $pinFile -Force).Attributes -band [io.fileattributes]::ReparsePoint){throw "Linked host pin file"}
+                [IO.File]::Replace($pinStage,$pinFile,"$pinFile.before-$([guid]::NewGuid())")
+            }else{[IO.File]::Move($pinStage,$pinFile)}
+        }finally{if(Test-Path -LiteralPath $pinStage){[io.file]::Delete($pinStage)}}
+    }
     [IO.File]::WriteAllText($temp,$next,$utf8)
     if (Test-Path -LiteralPath $config) {
         if ([IO.File]::ReadAllText($config,$utf8) -cne $old) {throw 'SSH configuration changed. Retry.'}
         $backup = "$config.before-piv-$([guid]::NewGuid())"
+        Set-Acl -LiteralPath $temp -AclObject (Get-Acl -LiteralPath $config)
         [IO.File]::Replace($temp,$config,$backup)
         Write-Host "Prior configuration saved to $backup"
     } else {

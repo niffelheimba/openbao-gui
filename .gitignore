@@ -12,3 +12,6 @@
 /native-piv/bin/
 /native-piv/obj/
 /src-tauri/Northlake.Piv.exe
+
+/tests/agent-wire/bin/
+/tests/agent-wire/obj/

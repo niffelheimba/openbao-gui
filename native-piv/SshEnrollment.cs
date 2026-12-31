@@ -5,7 +5,7 @@ internal static class SshEnrollment
 {
     // The PIV key can have a renewed Windows client leaf while the on-card
     // certificate still awaits an administrator write. Never select by name.
-    private static X509Certificate2? SelectIdentity(X509Store store, X509Certificate2 leaf)
+    internal static X509Certificate2? SelectIdentity(X509Store store, X509Certificate2 leaf)
     {
         var now = DateTime.Now;
         var candidates = store.Certificates.Cast<X509Certificate2>()
@@ -44,7 +44,7 @@ internal static class SshEnrollment
                 Dock = DockStyle.Fill,
                 Padding = new Padding(14),
                 Font = SystemFonts.MessageBoxFont,
-                Text = "Enter your PIN only in Windows Security. Immediately after the PIN, touch the gold pad again. If the key keeps flashing, lift your finger and tap every two seconds until this window closes."
+                Text = "Approving your SSH window. Tap the YubiKey if it flashes. If Windows Security opens, use only the smart-card PIN for this request."
             });
         }
     }
@@ -98,6 +98,7 @@ internal static class SshEnrollment
             using var http = new HttpClient(handler) {
                 Timeout = TimeSpan.FromSeconds(90), MaxResponseContentBufferSize = 16384
             };
+            http.DefaultRequestHeaders.Add("X-PIV-Window", "fixed-5h");
             using var body = new StringContent(evidence, Encoding.UTF8, "application/json");
             body.Headers.ContentType!.CharSet = null;
             using var response = SendWithTouchNotice(http, uri, body);

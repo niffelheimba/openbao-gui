@@ -341,7 +341,7 @@ pub(crate) fn native_piv(args: &[&str]) -> AppResult<()> {
     Err(AppError::Certificate(piv_error(result.code()).into()))
 }
 
-fn piv_error(code: Option<i32>) -> &'static str {
+pub(crate) fn piv_error(code: Option<i32>) -> &'static str {
     match code {
         Some(2) => "PIV operation cancelled. Refresh the slot before retrying.",
         Some(5) => "Cannot establish slot state. Check PIV metadata support and card firmware.",

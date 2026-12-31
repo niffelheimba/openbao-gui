@@ -17,11 +17,22 @@ export function SSHAccess({ value }: { value: string }) {
   const [record, setRecord] = useState<Enrollment | null>(null);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
+  const [unlocked, setUnlocked] = useState(false);
+  React.useEffect(() => {
+    let active = true;
+    const check = async () => {
+      const live = await window.__TAURI__.core.invoke<boolean>("ssh_unlocked").catch(() => false);
+      if (active) setUnlocked(live === true);
+    };
+    void check();
+    const interval = window.setInterval(check, 3000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, []);
   async function request(issue: boolean) {
     setPending(true);
     setNotice(
       issue
-        ? "Checking card proof and mTLS identity. Approve the Windows prompt if requested."
+        ? "Enter your fresh PIN in the native YubiKey dialog. Touch the key when it flashes."
         : "Checking saved certificate…",
     );
     try {
@@ -30,10 +41,11 @@ export function SSHAccess({ value }: { value: string }) {
         { key: value, issue },
       );
       setRecord(reply);
+      if (issue) setUnlocked(true);
       setNotice(
         reply.enabled
           ? reply.path
-            ? "Verified SSH certificate"
+            ? issue ? "Keep the client in the tray to allow new SSH connections." : "Saved certificate verified."
             : "Ready to enroll"
           : "SSH issuer not configured for this build.",
       );
@@ -81,8 +93,9 @@ export function SSHAccess({ value }: { value: string }) {
       <section className="my-4 space-y-2 rounded-lg border p-4">
         <h3 className="font-semibold">SSH user certificate</h3>
         <p className="text-sm text-muted-foreground">
-          Your mTLS certificate stays on the card. The issuer checks the origin
-          and PIN policy of its key before signing a temporary SSH certificate.
+          {unlocked ? "The tray agent is unlocked. Your card may still require a touch for new connections."
+            : "Enter your PIV PIN in the desktop client to unlock SSH for up to five hours."}
+          {" "}Lock from the tray at any time. The deadline never extends. Active connections remain open.
         </p>
         <p role="status">{notice}</p>
         {record?.expires && (
@@ -98,11 +111,18 @@ export function SSHAccess({ value }: { value: string }) {
         )}
         <div className="flex flex-wrap gap-2">
           <Button
-            disabled={pending || !fingerprint || record?.enabled === false}
+            disabled={unlocked || pending || !fingerprint || record?.enabled === false}
             onClick={() => request(true)}
           >
-            {record?.path ? "Renew SSH certificate" : "Request SSH certificate"}
+            {unlocked ? "SSH unlocked" : "Unlock SSH for 5 hours"}
           </Button>
+          {unlocked && (
+            <Button variant="outline" onClick={async () => {
+              await window.__TAURI__.core.invoke("lock_ssh");
+              setUnlocked(false);
+              setNotice("SSH locked. Open connections remain active.");
+            }}>Lock SSH now</Button>
+          )}
           <Button
             variant="outline"
             disabled={pending}
@@ -178,7 +198,7 @@ function AgentTest({
     }
     setBusy(true);
     setNotice(
-      "Checking the Windows agent, then each host. Count PIN prompts and approve only requests you expect. Touch the card if it flashes.",
+      "Checking both hosts with the tray agent. Touch the key if it flashes. Cancel an unexpected PIN prompt.",
     );
     try {
       const rows: Result[] = await window.__TAURI__.core.invoke(
@@ -257,7 +277,7 @@ function AgentTest({
         <section>
           <h3>How many PIN prompts did you see?</h3>
           <p>
-            Only you can see agent prompts. Count PIN requests separately from
+            Compare the PIN prompts across both machines. Count them separately from
             hardware touches.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -277,7 +297,7 @@ function AgentTest({
             {count === "One"
               ? "One PIN covered both hosts in this test."
               : count === "None"
-                ? "Both logins worked without a fresh PIN. The agent may already be unlocked."
+                ? "Both logins worked without a fresh PIN. The current SSH window is still active."
                 : count
                   ? "Repeated PIN prompts reported. Check card policy and agent caching."
                   : ""}

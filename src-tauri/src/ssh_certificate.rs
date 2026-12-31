@@ -1,4 +1,4 @@
-use crate::certificates::{list_yubikey_certificates, native_piv};
+use crate::certificates::list_yubikey_certificates;
 use crate::error::{AppError, AppResult};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -107,7 +107,7 @@ fn verify(line: &str, key: &str, ca: &str, now: u64) -> Option<(String, u64)> {
     }
     let start = input.time()?;
     let end = input.time()?;
-    if now < start || now >= end || end.checked_sub(start)? > 3300 || !input.field()?.is_empty() {
+    if now < start || now >= end || end.checked_sub(start)? > 18060 || !input.field()?.is_empty() {
         return None;
     }
     let mut extensions = Reader(input.field()?);
@@ -180,43 +180,97 @@ fn save(path: &Path, contents: &str) -> AppResult<()> {
     Ok(())
 }
 
-// WinCryptSSHAgent replaces its advertised identity using public certificate
-// aliases named for the Windows X.509 serial. Opt in on this PC only. Do not
-// create arbitrary files or replace aliases belonging to an unrelated identity.
-fn sync_agent(cert: &Path, line: &str, previous: Option<&str>) -> AppResult<()> {
-    let dir = cert.parent().ok_or_else(invalid)?;
-    let list = dir.join("northlake-9a-wincrypt.txt");
-    let ids = match std::fs::read_to_string(list) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(_) => return Err(invalid()),
-    };
-    let home = dir.parent().ok_or_else(invalid)?;
-    if ids.lines().count() > 2 || ids.is_empty() {
-        return Err(invalid());
+// The SSH Match hook is read-only. Only the interactive desktop can start
+// an enrollment. The child's stdin is a private lifetime handle for the tray.
+use std::io::{Read, Write};
+use std::process::{Child, Command, Stdio};
+
+struct DesktopAgent(Child);
+impl Drop for DesktopAgent {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        // Do not leave a signer alive behind a dismissed tray or blocked card.
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+        }
+        let _ = self.0.wait();
     }
-    for id in ids.lines() {
-        if id.is_empty() || id.len() > 49 || !id.bytes().all(|c| c.is_ascii_digit()) {
-            return Err(invalid());
-        }
-        let alias = home.join(format!("{id}-cert.pub"));
-        let meta = std::fs::symlink_metadata(&alias).map_err(|_| invalid())?;
-        if !meta.is_file() || meta.len() > 16384 {
-            return Err(invalid());
-        }
-        let old = std::fs::read_to_string(&alias).map_err(|_| invalid())?;
-        if old.trim() == line.trim() {
-            continue;
-        }
-        if previous.map(str::trim) != Some(old.trim()) {
-            return Err(invalid());
-        }
-        save(&alias, line)?;
-    }
-    Ok(())
+}
+static TRAY_AGENT: std::sync::Mutex<Option<DesktopAgent>> = std::sync::Mutex::new(None);
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[tauri::command]
+pub fn lock_ssh() {
+    let mut owner = TRAY_AGENT.lock().unwrap_or_else(|e| e.into_inner());
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    owner.take();
 }
 
-fn enroll(mut key: String, issue: bool, automatic: Option<&str>) -> AppResult<Status> {
+#[tauri::command]
+pub fn ssh_unlocked() -> bool {
+    let mut owner = TRAY_AGENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(agent) = owner.as_mut() {
+        if matches!(agent.0.try_wait(), Ok(None)) {
+            return true;
+        }
+        owner.take();
+    }
+    false
+}
+
+impl DesktopAgent {
+    fn start(url: &str, output: &Path) -> AppResult<Self> {
+        use std::os::windows::process::CommandExt;
+        let exe = std::env::current_exe()
+            .map_err(|_| AppError::Internal)?
+            .with_file_name("Northlake.Piv.exe");
+        let mut agent = Self(
+            Command::new(exe)
+                .args(["ssh", "9a", url, output.to_str().ok_or_else(invalid)?])
+                .creation_flags(0x08000000)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| AppError::Internal)?,
+        );
+        if agent.signal(b"issued").is_err() {
+            let result = agent.0.wait().map_err(|_| AppError::Internal)?;
+            return Err(AppError::Certificate(
+                crate::certificates::piv_error(result.code()).into(),
+            ));
+        }
+        Ok(agent)
+    }
+
+    fn signal(&mut self, expected: &[u8]) -> AppResult<()> {
+        let out = self.0.stdout.as_mut().ok_or_else(invalid)?;
+        for byte in expected.iter().chain([&b'\r', &b'\n']) {
+            let mut part = [0; 1];
+            out.read_exact(&mut part).map_err(|_| invalid())?;
+            if *byte != part[0] {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+
+    fn activate(mut self, wire: &str, generation: u64) -> AppResult<()> {
+        let mut owner = TRAY_AGENT.lock().map_err(|_| invalid())?;
+        if GENERATION.load(std::sync::atomic::Ordering::SeqCst) != generation {
+            return Err(invalid());
+        }
+        writeln!(self.0.stdin.as_mut().ok_or_else(invalid)?, "{wire}").map_err(|_| invalid())?;
+        self.signal(b"ready").map_err(|_| {
+            AppError::Certificate(
+                "SSH agent unavailable. Close other tray instances and try again.".into(),
+            )
+        })?;
+        *owner = Some(self);
+        Ok(())
+    }
+}
+fn enroll(key: String, issue: bool) -> AppResult<Status> {
     let config = settings()?;
     let mut status = Status {
         enabled: false,
@@ -245,38 +299,25 @@ fn enroll(mut key: String, issue: bool, automatic: Option<&str>) -> AppResult<St
     } else {
         None
     };
-    if let Some(principal) = automatic {
-        if fresh_for(&dest, &config.ca, principal, now()?) {
-            return Ok(status);
-        }
-    }
+    let generation = GENERATION.load(std::sync::atomic::Ordering::SeqCst);
+    let mut pending = None;
+    let dir;
     let line = if issue {
-        let card = list_yubikey_certificates()?;
-        if automatic.is_some() {
-            key = card
-                .iter()
-                .find(|c| c.slot == "9a")
-                .and_then(|c| c.ssh_public_key.clone())
-                .ok_or_else(invalid)?;
+        if ssh_unlocked() {
+            return Err(AppError::Certificate(
+                "SSH is already unlocked. Lock it before starting a new window.".into(),
+            ));
         }
+        let card = list_yubikey_certificates()?;
         if !card
             .iter()
             .any(|c| c.slot == "9a" && c.ssh_public_key.as_ref() == Some(&key))
         {
             return Err(invalid());
         }
-        let dir = tempfile::tempdir().map_err(|_| AppError::Internal)?;
+        dir = tempfile::tempdir().map_err(|_| AppError::Internal)?;
         let out = dir.path().join("signed.pub");
-        native_piv(&[
-            if automatic.is_some() {
-                "ssh-ensure"
-            } else {
-                "ssh"
-            },
-            "9a",
-            &config.endpoint,
-            out.to_str().ok_or(AppError::Internal)?,
-        ])?;
+        pending = Some(DesktopAgent::start(&config.endpoint, &out)?);
         std::fs::read_to_string(out).map_err(|_| invalid())?
     } else {
         match std::fs::read_to_string(&dest) {
@@ -286,27 +327,20 @@ fn enroll(mut key: String, issue: bool, automatic: Option<&str>) -> AppResult<St
         }
     };
     let (user, end) = checked(&line, &key)?;
-    if automatic.is_some_and(|expected| expected != user) {
-        return Err(invalid());
-    }
     if issue {
         std::fs::create_dir_all(dest.parent().ok_or(AppError::Internal)?)
             .map_err(|_| AppError::Internal)?;
-        let previous = std::fs::read_to_string(&dest).ok();
         save(&dest.with_file_name("northlake-9a.pub"), &key)?;
         let encoded = line.split_whitespace().nth(1).ok_or_else(invalid)?;
         let wire = format!(
             "{} {encoded}",
             line.split_whitespace().next().ok_or_else(invalid)?
         );
-        sync_agent(&dest, &wire, previous.as_deref())?;
-        save(
-            &dest,
-            &format!(
-                "{} {encoded}",
-                line.split_whitespace().next().ok_or_else(invalid)?
-            ),
-        )?;
+        save(&dest, &wire)?;
+        pending
+            .take()
+            .ok_or_else(invalid)?
+            .activate(&wire, generation)?;
     }
     status.principal = Some(user);
     status.expires = Some(end);
@@ -338,6 +372,7 @@ fn lock_destination(dest: &Path) -> AppResult<std::fs::File> {
     }
 }
 
+// Clock-only preflight. It must never issue a replacement or ask for a PIN.
 fn fresh_for(dest: &Path, ca: &str, user: &str, current: u64) -> bool {
     let public = dest.with_file_name("northlake-9a.pub");
     let Ok(key) = std::fs::read_to_string(public) else {
@@ -346,8 +381,7 @@ fn fresh_for(dest: &Path, ca: &str, user: &str, current: u64) -> bool {
     let Ok(line) = std::fs::read_to_string(dest) else {
         return false;
     };
-    verify(&line, &key, ca, current)
-        .is_some_and(|(name, end)| name == user && end.saturating_sub(current) > 300)
+    verify(&line, &key, ca, current).is_some_and(|(name, end)| name == user && end > current)
 }
 
 // Windows OpenSSH Match exec hook. No host strings, shell input or PINs are passed here.
@@ -361,14 +395,19 @@ pub fn ensure_ssh(user: &str) -> i32 {
     {
         return 2;
     }
-    match enroll(String::new(), true, Some(user)) {
-        Ok(_) => 0,
-        Err(AppError::Certificate(reason)) => {
-            eprintln!("PIV SSH renewal: {reason}");
-            1
+    if let (Ok(dest), Ok(cfg), Ok(current)) = (installed(), settings(), now()) {
+        if fresh_for(&dest, &cfg.ca, user, current)
+            && std::fs::read_dir(r"\\.\pipe\").ok().is_some_and(|items| {
+                items
+                    .flatten()
+                    .any(|f| f.file_name().eq_ignore_ascii_case("northlake-piv-ssh-v1"))
+            })
+        {
+            return 0;
         }
-        Err(_) => 1,
     }
+    eprintln!("Unlock SSH in the desktop client with a fresh YubiKey PIN.");
+    1
 }
 
 #[tauri::command]
@@ -376,7 +415,7 @@ pub async fn ssh_certificate(key: String, issue: bool) -> AppResult<Status> {
     let _guard = crate::CARD_WRITE.try_lock().map_err(|_| {
         AppError::Certificate("Card busy. Retry after the current operation.".into())
     })?;
-    tokio::task::spawn_blocking(move || enroll(key, issue, None))
+    tokio::task::spawn_blocking(move || enroll(key, issue))
         .await
         .map_err(|_| AppError::Internal)?
 }
@@ -408,7 +447,9 @@ mod tests {
         save(&path.with_file_name("northlake-9a.pub"), &key).unwrap();
         assert!(fresh_for(&path, &ca, "pilot", end - 301));
         assert!(!fresh_for(&path, &ca, "other", start));
-        assert!(!fresh_for(&path, &ca, "pilot", end - 300));
+        assert!(fresh_for(&path, &ca, "pilot", end - 300));
+        assert!(fresh_for(&path, &ca, "pilot", end - 1));
+        assert!(!fresh_for(&path, &ca, "pilot", end + 1));
         assert!(!fresh_for(&path, &ca, "pilot", end));
         assert!(!fresh_for(&path, &key, "pilot", start));
         assert!(verify(&line, &key, &ca, start - 1).is_none());
@@ -448,26 +489,5 @@ mod tests {
         let key = file.with_file_name("northlake-9a.pub");
         save(&key, &card).unwrap();
         assert!(fresh_for(&file, &ca, &user, now().unwrap()));
-    }
-    #[test]
-    fn windows_agent_aliases_track_renewal_without_replacing_other_identities() {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path().join(".ssh");
-        std::fs::create_dir_all(&dir).unwrap();
-        let cert = dir.join("card-cert.pub");
-        let optin = dir.join("northlake-9a-wincrypt.txt");
-        let file = temp.path().join("445-cert.pub");
-        sync_agent(&cert, "new", None).unwrap();
-        assert!(!file.exists());
-        std::fs::write(&optin, "445\n").unwrap();
-        assert!(sync_agent(&cert, "new", None).is_err());
-        save(&file, "old").unwrap();
-        assert!(sync_agent(&cert, "new", Some("wrong")).is_err());
-        assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), "old");
-        sync_agent(&cert, "new", Some("old")).unwrap();
-        assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), "new");
-        std::fs::write(&optin, "../outside\n").unwrap();
-        assert!(sync_agent(&cert, "invalid", Some("new")).is_err());
-        assert!(!temp.path().join("outside-cert.pub").exists());
     }
 }

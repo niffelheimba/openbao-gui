@@ -12,7 +12,7 @@ The Windows helper keeps the single X.509 client certificate in slot 9a. SSH reu
 
 ## OpenBao
 
-Follow the [signed SSH user certificate guide](https://openbao.org/docs/secrets/ssh/signed-ssh-certificates/). Create a separate SSH mount with an Ed25519 CA, verify the public key out of band, and use a user-only CA role with an explicit principal allowlist, 45 minute TTL and maximum TTL, no host signing, no critical options, no default extensions and only permit-pty allowed. The client and issuer reject other extensions and lifetimes over 55 minutes including clock backdating. Keep clocks synchronized. The signer calls only the sign endpoint. Scope a renewable agent-managed token to this one policy, mounted as a readable file for the issuer service account only:
+Follow the [signed SSH user certificate guide](https://openbao.org/docs/secrets/ssh/signed-ssh-certificates/). Create a separate SSH mount with an Ed25519 CA, verify the public key out of band, and use a user-only CA role with an explicit principal allowlist, five-hour maximum TTL and 45-minute default TTL, no host signing, no critical options, no default extensions and only permit-pty allowed. The client and issuer reject other extensions and lifetimes over five hours plus up to one minute of backdating. Keep clocks synchronized. The signer calls only the sign endpoint. Scope a renewable agent-managed token to this one policy, mounted as a readable file for the issuer service account only:
 
 ```hcl
 path "ssh-piv/sign/desktop" {
@@ -62,25 +62,10 @@ New-ItemProperty -Path $policyPath -Name CA -PropertyType String -Value (Get-Con
 
 Reopen **SSH keys** or check the saved certificate. If the registry key is absent the build uses src-tauri/resources/ssh-issuer.json (endpoint and ca). Blank values retain legacy public-key export. Do not register raw keys for restricted accounts. Click **Request SSH certificate**, confirm the origin in the native dialog, and approve the card prompt. The issuer submits the request to OpenBao. The desktop verifies the CA signature, time window, key, user certificate type, single principal and permissions before saving. Renew explicitly before expiration. An expired or mismatched file cannot pass the certificate test. New issuance can still replace it. mTLS renewal with the same key leaves the SSH key unchanged. Existing SSH credentials have their own expiration.
 
-Use an agent that exposes the PIV key to Windows OpenSSH. Check ssh-add -L and compare the fingerprint on screen. Inspect the saved files with:
-
-```powershell
-ssh-keygen -Lf "$env:USERPROFILE\.ssh\northlake-9a-cert.pub"
-ssh-keygen -lf "$env:USERPROFILE\.ssh\northlake-9a.pub"
-```
-
-For the Windows SSH client use the public key with the agent. Substitute the principal and hosts shown by the pilot:
-
-```sshconfig
-Host pilot1.example.test pilot2.example.test
-    User pilot
-    IdentitiesOnly yes
-    IdentityFile ~/.ssh/northlake-9a-cert.pub
-    PubkeyAcceptedAlgorithms ecdsa-sha2-nistp256-cert-v01@openssh.com
-    ForwardAgent no
-```
-
-For the RSA pilot use rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com instead. Use a path without spaces with -Client. The Windows pilot runs WinCryptSSHAgent manually per session. Its optional northlake-9a-wincrypt.txt in ~/.ssh lists approved decimal certificate serials, one per line. Each corresponding <serial>-cert.pub in the user home must initially match the saved SSH certificate. Back up existing overrides before configuring this. Test expiry with ssh -G on a pilot alias, which also runs the renewal hook. Keep Windows Security visible and watch for cached touch expiry.
+Use the [tray agent setup](RENEWAL.md#windows--explicit-ssh-window-030).
+The issuer accepts only fixed-window client requests and still verifies live
+membership, device attestation and client TLS. The desktop requests a single
+five-hour certificate. No background renewal is permitted by the client.
 
 ## SSH host pilot
 

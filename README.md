@@ -129,7 +129,7 @@ PIV to recover a single request. A failed import after issuance can leave a
 certificate in OpenBao. Check before issuing again. Removing a certificate
 revokes it first and may leave a revoked copy if local deletion is cancelled.
 
-For hardware-restricted SSH, enroll **P-256 in slot 9a with PIN Once** using your mTLS profile. Open **SSH keys → Request SSH certificate**. The card keeps the original private key and mTLS certificate. Windows saves the public SSH identity and short-lived OpenSSH certificate together. The trusted issuer independently checks the YubiKey attestation and the mTLS identity before asking OpenBao to sign.
+For SSH, select **SSH → Unlock SSH for 5 hours**. Windows software keys cannot be used for this flow. Use a supported YubiKey with an existing authentication key in 9a. Read the [tray agent setup](ssh-issuer/RENEWAL.md) before enabling pilot aliases.
 
 Start with the [issuer setup and pilot guide](ssh-issuer/README.md). Issuance is disabled until an administrator sets the HTTPS issuer and SSH CA public key. The issuer is a separate enrollment service. It handles no SSH traffic. Each SSH server must be configured to trust that CA and reject other login methods for restricted accounts.
 
@@ -144,7 +144,7 @@ commands remain native. Test with a spare physical card before adoption.
 
 The YubiKey inventory checks for one connected device and an available PIV application. It checks for a blocked PIN where firmware supports retry metadata. Stop after a rejected PIN and verify your recovery procedure before trying again.
 
-Under **SSH keys → Test SSH access**, enter your Unix username and two distinct trusted hostnames or IPv4 addresses. The Windows OpenSSH agent must list the slot 9a P-256 key. The test uses port 22 and existing known_hosts entries, bypasses SSH configuration and private key files, and disconnects after authentication. A failed first login skips the second host. Count PIN prompts separately from touches and record the result on screen. Agent caching can change between runs.
+Use **SSH → Test SSH access** on two previously verified hosts. Keep the client in the tray. Choose **Lock SSH now** to stop new logins. Existing shell sessions remain open.
 
 ## Recovery, release and roadmap
 
@@ -156,10 +156,22 @@ Optional roadmap items include Office and internal code-signing pilots, addition
 
 ### Issue and renew from Windows OpenSSH
 
-The SSH issuer checks live Kanidm group membership for every new certificate. The [Windows on-demand setup](ssh-issuer/RENEWAL.md) shows how to opt in once for trusted hosts. The helper runs without displaying the desktop. It reuses a verified certificate until the final five minutes of its 45-minute lifetime. Automatic enrollment never stores a PIN, and Windows or your agent may ask separately. This applies to the Windows OpenSSH client used by Codex, terminals and compatible editors.
+The issuer checks live directory membership when you explicitly start an SSH window. SSH connections never extend the deadline or open the PIN dialog.
 
 New PIV keys default to PIN Once and Touch Never. Applications can request
 signatures while the card remains authorized without another touch. Select
 Cached or Always before generation if physical approval is required.
 Existing policies remain fixed. [Pilot certificate renewal](ssh-issuer/RENEWAL.md)
 reuses the existing key and updates only the Windows client certificate.
+
+## Choose by purpose
+
+- **mTLS** issues a new client certificate from the configured OpenBao profile.
+  Windows creates its own private key under Current User, Personal. YubiKey
+  creates a key on the card or reuses an existing key in 9a, 9c, 9d or 9e.
+  Check application compatibility before using a non-authentication slot.
+  Selecting another destination does not copy or export an existing key.
+- **SSH** accepts the YubiKey authentication key in 9a only. SSH certificates
+  and client-authentication certificates have separate lifetimes and formats.
+- **Inventory** shows the personal store and the connected YubiKey together.
+  Third-party Windows certificates are collapsed by default.

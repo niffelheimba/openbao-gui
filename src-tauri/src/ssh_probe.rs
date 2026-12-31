@@ -112,6 +112,11 @@ fn options(certificate: bool) -> Vec<&'static str> {
         "-N",
         "-T",
         "-oBatchMode=yes",
+        if certificate {
+            "-oIdentityAgent=//./pipe/northlake-piv-ssh-v1"
+        } else {
+            "-oIdentityAgent=none"
+        },
         "-oIdentitiesOnly=yes",
         "-oPreferredAuthentications=publickey",
         "-oPasswordAuthentication=no",
@@ -216,6 +221,7 @@ fn run(user: String, hosts: Vec<String>, key: String, certificate: bool) -> AppR
     std::fs::write(&public, format!("{}\n", selected.trim())).map_err(|_| AppError::Internal)?;
     let output = std::fs::File::create(&list).map_err(|_| AppError::Internal)?;
     let mut child = client(&base.join("ssh-add.exe"))
+        .env("SSH_AUTH_SOCK", r"\\.\pipe\northlake-piv-ssh-v1")
         .arg("-L")
         .stdout(output)
         .spawn()
@@ -225,9 +231,7 @@ fn run(user: String, hosts: Vec<String>, key: String, certificate: bool) -> AppR
         match child.try_wait() {
             Ok(Some(status)) if status.success() => break,
             Ok(Some(_)) => {
-                return Err(invalid(
-                    "Windows SSH agent unavailable or empty. Start your PIV agent and refresh.",
-                ))
+                return Err(invalid("Unlock SSH in this client and keep the tray open."))
             }
             Ok(None) if start.elapsed() < Duration::from_secs(15) => {
                 std::thread::sleep(Duration::from_millis(80))
@@ -244,9 +248,11 @@ fn run(user: String, hosts: Vec<String>, key: String, certificate: bool) -> AppR
         selected.trim(),
     ) {
         if certificate {
-            return Err(invalid("Agent must advertise the signed SSH identity. Check WinCryptSSHAgent certificate aliases and your card."));
+            return Err(invalid("Agent must advertise the signed SSH identity. Unlock SSH with your YubiKey in this client."));
         }
-        return Err(invalid("The Windows agent does not advertise the slot 9a key. Check your PIV agent and refresh."));
+        return Err(invalid(
+            "Only signed PIV certificates are advertised. Unlock SSH before running the test.",
+        ));
     }
     let mut results = vec![];
     for (n, host) in hosts.iter().enumerate() {

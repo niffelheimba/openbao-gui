@@ -38,6 +38,7 @@ const cert = {
   hasPrivateKey: true,
 };
 const replies = {
+  ssh_unlocked: false,
   get_app_status: {
     configured: true,
     deploymentName: "Test",
@@ -113,9 +114,10 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 70));
 await import("../src/assets/desktop.js");
 await pause();
 for (const [title, expected] of [
-  ["Windows", "Pilot"],
-  ["YubiKey", "Authentication"],
-  ["SSH keys", "SHA256:"],
+  ["Inventory", "Pilot"],
+  ["mTLS", "Windows personal store"],
+
+  ["SSH", "SHA256:"],
   ["Trust", "Test CA"],
   ["Settings", "OpenBao HTTPS address"],
 ]) {
@@ -130,7 +132,7 @@ for (const [title, expected] of [
     document.body.textContent.slice(0, 550),
   );
   assert.equal(document.querySelectorAll("input[type=password]").length, 0);
-  if (title === "Windows") {
+  if (title === "Inventory") {
     const list = document.querySelector(".cert-list");
     assert.equal(list.querySelectorAll("article").length, 3);
     assert.match(list.textContent, /Card leaf/);
@@ -145,7 +147,7 @@ for (const [title, expected] of [
     assert.match(others.textContent, /Remove expired copy/);
     others.querySelector("summary").click();
   }
-  if (title === "SSH keys") {
+  if (title === "SSH") {
     const digest = await crypto.subtle.digest(
       "SHA-256",
       Uint8Array.from([1, 2, 3]),
@@ -173,9 +175,9 @@ for (const [title, expected] of [
       .click();
     await pause();
     assert.match(document.body.textContent, /One PIN covered/);
-    assert.ok(document.body.textContent.includes("Kanidm"));
+    assert.doesNotMatch(document.body.textContent, /Install in Windows|New key settings/);
     const enroll = [...document.querySelectorAll("button")].find(
-      (b) => b.textContent === "Request SSH certificate",
+      (b) => b.textContent === "Unlock SSH for 5 hours",
     );
     assert.ok(enroll && enroll.disabled);
     configured = true;
@@ -184,13 +186,22 @@ for (const [title, expected] of [
     assert.ok(!enroll.disabled);
     enroll.click();
     await pause();
-    assert.match(document.body.textContent, /Verified SSH certificate/);
+    assert.match(document.body.textContent, /Lock SSH now/);
     assert.match(document.body.textContent, /card-cert.pub/);
     assert.ok(document.querySelector("input[name=user]").readOnly);
     assert.doesNotMatch(document.body.textContent, /Copy SSH public key/);
     assert.doesNotMatch(document.body.textContent, /dashboard|portal/i);
   }
-  if (title === "YubiKey") {
+  if (title === "mTLS") {
+    const destinations = document.querySelector('[role=group][aria-label="Private key location"]');
+    assert.ok(destinations);
+    assert.equal(destinations.querySelector('[aria-pressed=true]').textContent.trim(), "Windows");
+    assert.match(document.body.textContent, /Windows personal store/);
+    assert.doesNotMatch(document.body.textContent, /New key settings/);
+    [...destinations.querySelectorAll("button")].find(b=>b.textContent.includes("YubiKey")).click();
+    await pause();
+    assert.match(document.body.textContent, /PIV enrollment/);
+    assert.doesNotMatch(document.body.textContent, /Install in Windows/);
     assert.equal(document.querySelector("select").value, "9a");
     assert.ok(
       Array.from(document.querySelectorAll("button")).some(
@@ -198,7 +209,7 @@ for (const [title, expected] of [
       ),
     );
   }
-  if (title === "YubiKey") {
+  if (title === "mTLS") {
     const slot = document.querySelector("select");
     slot.value = "9c";
     slot.dispatchEvent(new win.Event("change", { bubbles: true }));

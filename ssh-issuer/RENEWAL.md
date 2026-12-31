@@ -1,4 +1,4 @@
-# Kanidm and Windows on-demand SSH
+# Kanidm and the Windows tray agent
 
 ## Issuer upgrade
 
@@ -13,35 +13,52 @@ Use a trusted TLS origin with no redirect or path. The issuer needs two read-onl
 
 Verify the actual API responses using the intended service identity before rollout. No cached membership or static fallback is used. Removing someone stops new issuance after directory replication. Certificates already issued can authenticate new connections until expiry. Existing SSH connections can last longer. For immediate offboarding, terminate sessions and use host-side revocation too.
 
-## Windows setup
+## Windows — explicit SSH window (0.3.0)
 
-1. Install the current Windows preview and enable the Windows smart-card driver, ykman and a PIV-capable SSH agent. Verify that ssh-add -L lists your slot 9a key. Use PIN Once on the hardware. Confirm the mTLS identity and server CA first. The signing service, OpenBao role and host CA trust must already be in place as described in [the setup guide](README.md).
-2. After setting Endpoint and CA as shown there, explicitly allow automatic enrollment in elevated 64-bit PowerShell. This authorizes sharing device attestation, including serial information, with that exact machine-approved HTTPS endpoint. Do not point it at a proxy that terminates mTLS.
+1. Install the Windows client with its packaged PIV helper. Use the Windows
+   smart-card provider and an existing slot 9a key with PIN Once. Keep the
+   trusted issuer endpoint and CA in the existing 64-bit machine policy. The
+   legacy AutoRenew=1 policy permits only that exact endpoint for the native
+   helper. The desktop requires an interactive approval; the SSH configuration
+   hook cannot request, refresh, or extend a certificate. No agent service,
+   external SSH signer, public key registration or slot write is required.
+2. Check the actual Ed25519 **host** fingerprints from the consoles or a
+   previously authenticated known_hosts file. The pins are not the SSH user CA.
+   Provide one SHA256 fingerprint for each approved server. Never learn a key
+   from an unverified scan. The following is an example, run as the Windows user:
 
 ~~~powershell
-$policyPath = 'HKLM:\SOFTWARE\Northlake\PivIssuer'
-New-ItemProperty -Path $policyPath -Name AutoRenew -PropertyType DWord -Value 1 -Force
+./scripts/Enable-PivSsh.ps1 -Principal pilot -Hosts pilot1,pilot2 -TrustedHostKeys @(
+  'SHA256:replace_with_verified_first_host_key_digest',
+  'SHA256:replace_with_verified_second_host_key_digest'
+)
 ~~~
 
-3. In normal PowerShell as the intended Windows user, run the included script once. Use the real account and two SSH host aliases. Run only after verifying the local script. Substitute the actual executable path with -Client if the default folder differs. Use -WhatIf first to preview the edit. It prepends a managed block to the current user's SSH config and saves the earlier file. Choose specific hosts first and keep console recovery access.
+3. Verify the user-only configuration selects the private IdentityAgent,
+   the 9a public certificate, IdentitiesOnly and no forwarding. Use Windows
+   OpenSSH. Do not add a private file, global agent alias, or forwarding.
+   The script archives the old configuration. To roll back use -Remove or
+   restore the backup. Keep a tested emergency account outside the managed
+   aliases, inaccessible to the automation account. To migrate from the pilot,
+   close the old tray, stop its dedicated WinCryptSSHAgent and remove any
+   optional per-user startup using Set-PivAgentStartup.ps1 -Disable.
+4. Open SSH and choose Unlock SSH for 5 hours. Enter the PIV PIN only in
+   the native desktop hardware prompt. Touch the key when it flashes.
+   Check both hosts, then use Lock SSH now and verify a new login fails.
+   Keep the tray open. Reopening it starts locked. Sleep does not pause the
+   five-hour clock. The child uses a private control channel and an OpenSSH
+   named pipe for this Windows user. It offers only the verified certificate,
+   refuses forwarding and arbitrary signing, and checks host-bound signatures
+   against ~/.ssh/northlake-piv-hosts.sha256.
 
-~~~powershell
-.\Enable-PivSsh.ps1 -Principal pilot -Hosts 'pilot1.example.test','pilot2.example.test'
-ssh pilot1.example.test
-ssh pilot2.example.test
-~~~
-
-OpenSSH evaluates a Match exec hook only for the selected destinations and user. The app handles --ensure-ssh before initializing the GUI. It checks the principal, CA signature, public key and expiry. With more than five minutes left, it reuses the public files. Otherwise it serializes requests, checks the card and calls the issuer for a fresh 45-minute certificate. The native helper skips the manual confirmation only for the exact approved endpoint and enabled machine policy. The login is denied on renewal failure by the managed SSH block. The servers must still enforce certificate-only access. The client configuration is a convenience and users can override it.
-
-OpenSSH may evaluate Match exec even when displaying configuration with ssh -G. The hook uses only a fixed executable and static login name. No remote shell input is passed to it. Windows PIN prompts and physical touches remain possible. Windows mTLS and the agent may use separate PIN sessions. Do not set PIN Never or store the PIN in a script. When using Codex Remote, the prompt remains on the PC. A process with access to the unlocked card may request signatures in your session.
-
-VS Code and Codex must use Windows OpenSSH with this config. Other SSH stacks, WSL and -F none can bypass the hook. The desktop two-host diagnostic intentionally ignores the user config. Verify actual renewal with ssh.exe against two known hosts. Recheck after 40 minutes. Remove the pilot from the group and confirm a new request is refused. Avoid conflicting IdentityFile, CertificateFile and Match directives. Count enrollment and agent PIN requests separately.
-
-Remove the managed block with .\Enable-PivSsh.ps1 -Remove as the original Windows user. To disable silent issuance set AutoRenew to 0 as administrator. This does not revoke already valid credentials. Run scripts/test-ssh-hook.ps1 from the repository for a synthetic Windows OpenSSH configuration test. It performs no login.
-
-## Optional agent startup
-
-Run scripts/Set-PivAgentStartup.ps1 -AgentPath <local-executable> -ExpectedSha256 <independently-verified-release-hash> -WhatIf first. Omit -WhatIf to register WinCryptSSHAgent for the current Windows user at next sign-in. Use -Disable to remove this entry. The hash is checked at registration only. During an unlocked session local clients can request signatures according to card policy. Keep agent forwarding disabled.
+Windows OpenSSH evaluates Match even for ssh -G. This hook only checks
+the saved public certificate and availability of the private pipe. During
+approval any process running as you can start ssh.exe against approved hosts.
+The CA can establish card origin and a PIN policy, not remote proof of a fresh
+PIN. The fresh PIN check belongs to this client. Prevent alternative enrollment
+clients and ordinary keys separately if the endpoint is untrusted. Existing
+sessions survive certificate expiry or tray lock. Directory revocation is
+checked on the next issuance. New approvals require the issuer.
 
 ## Pilot signer rotation
 
@@ -67,13 +84,14 @@ piv-issuer. Kanidm reader and X.509 lifetimes are independent.
 
 ## Windows PIN and touch
 
-During renewal use Windows Security for the PIN. Immediately after submission,
-lift your finger and tap the gold pad even if you touched before the PIN. Repeat
-every two seconds while flashing. The helper displays guidance only. It has no
-PIN field. A missed touch can surface as a Schannel authentication error even
-when all PIN attempts remain. Check the remaining attempts before retrying.
-Do not assume the agent and TLS share a PIN cache. The two pilot aliases can
-reuse a valid SSH certificate without contacting the issuer.
+The desktop sends one fresh VERIFY directly to the card even if Windows
+has cached a previous unlock. Only a successful submission can initialize the
+matching Microsoft Smart Card KSP key for TLS and SSH. The helper erases the
+temporary PIN buffers; the Windows provider controls its own session cache.
+No PIN is sent to the renderer, issuer or shell. Cached Touch on a YubiKey
+lasts 15 seconds. A new TLS or SSH signature can require another touch. PIN
+Once, Touch Never is the new-key default; changing an existing touch policy
+requires a different key. Do not reset or replace an occupied slot to test.
 
 ## Kanidm reader rotation
 
@@ -134,12 +152,9 @@ Reprovision after a key, CA, CSR, account or hostname change.
   Check Get-ScheduledTaskInfo Northlake-PIV-Leaf-Renewal. Within ten days
   of expiry it validates the replacement against the original identity,
   pinned CA and smart-card public key. It links the Windows certificate
-  to the same smart-card provider, updates the two WinCryptSSHAgent aliases
-  and archives the prior Windows certificate. Keep the agent mapping and
-  managed public files together. The scheduled task never imports to PIV.
-  To stop, disable the task. An archived certificate can be unarchived in
-  Current User Personal with the corresponding prior agent alias restored.
-
+  to the same smart-card provider and archives the previous Windows leaf.
+  The task never writes the card and needs no serial aliases. Disable it to
+  stop, or unarchive the previous Windows leaf if a rollback is required.
 The on-card certificate stays unchanged. Other PCs, direct PIV readers,
 and clients that rely on the on-card certificate may still see the old
 expiry. Replacing that object requires a separate management operation.

@@ -976,6 +976,8 @@ pub fn run() {
             list_yubikey_certificates,
             ssh_probe::test_ssh_access,
             ssh_certificate::ssh_certificate,
+            ssh_certificate::lock_ssh,
+            ssh_certificate::ssh_unlocked,
             remove_yubikey_certificate,
             list_certificate_status,
             issue_yubikey_certificate,
@@ -1026,13 +1028,15 @@ pub fn run() {
             .map_err(|error| {
                 std::io::Error::other(format!("create certificate tray item: {error}"))
             })?;
+            let lock_ssh = MenuItem::with_id(app, "lock-ssh", "Lock SSH now", true, None::<&str>)
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
             let exit_item =
                 MenuItem::with_id(app, "exit", "Exit", true, None::<&str>).map_err(|error| {
                     std::io::Error::other(format!("create Exit tray item: {error}"))
                 })?;
             let menu = Menu::with_items(
                 app,
-                &[&open_item, &session_item, &certificates_item, &exit_item],
+                &[&open_item, &session_item, &certificates_item, &lock_ssh, &exit_item],
             )
             .map_err(|error| std::io::Error::other(format!("create tray menu: {error}")))?;
             let icon = tauri::image::Image::new_owned([12, 123, 81, 255].repeat(16 * 16), 16, 16);
@@ -1042,7 +1046,9 @@ pub fn run() {
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" | "session" | "certificates" => show_main(app),
+                    "lock-ssh" => ssh_certificate::lock_ssh(),
                     "exit" => {
+                        ssh_certificate::lock_ssh();
                         tauri::async_runtime::block_on(revoke_before_exit(app));
                         app.exit(0);
                     }

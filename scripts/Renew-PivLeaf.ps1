@@ -1,4 +1,4 @@
-# Windows PowerShell 5.1. Interactive user task, no PIN collection or card writes.
+# PowerShell 7 on Windows. Interactive user task, no PIN collection or card writes.
 [CmdletBinding()]
 param([switch]$ForceRenew)
 $ErrorActionPreference = 'Stop'
@@ -16,23 +16,10 @@ function Send([string]$path,$data,$headers) {
     $json = ConvertTo-Json -InputObject $data -Compress
     (Invoke-RestMethod -Method Post -Uri "$origin/$path" -Headers $headers -ContentType 'application/json' -Body $json -TimeoutSec 20 -MaximumRedirection 0)
 }
-function Serial($leaf) {
-    [bigint]::Parse('0'+$leaf.SerialNumber,[Globalization.NumberStyles]::HexNumber).ToString()
-}
 function Extension($leaf,$oid) {
     $ext = @($leaf.Extensions | Where-Object {$_.Oid.Value -eq $oid})
     if($ext.Count -ne 1){throw 'Expected one certificate extension'}
     [Convert]::ToBase64String($ext[0].RawData)
-}
-function WritePublic($name,$value) {
-    $tmp = "$name.$([guid]::NewGuid()).new"
-    try {
-        [IO.File]::WriteAllText($tmp,$value,[Text.Encoding]::ASCII)
-        if(Test-Path -LiteralPath $name){[IO.File]::Replace($tmp,$name,"$tmp.previous")}
-        else{[IO.File]::Move($tmp,$name)}
-    } finally {
-        foreach($f in $tmp,"$tmp.previous"){if(Test-Path -LiteralPath $f){[IO.File]::Delete($f)}}
-    }
 }
 try {
     $anchor = Leaf $cfg.original
@@ -93,21 +80,8 @@ public static class CardLink {
     [void]$chain.ChainPolicy.ApplicationPolicy.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.2'))
     if(!$chain.Build($next) -or $chain.ChainElements.Count -ne 2 -or
        $chain.ChainElements[1].Certificate.Thumbprint -ne $ca.Thumbprint){throw 'Chain validation failed'}
-    $list = "$env:USERPROFILE\.ssh\northlake-9a-wincrypt.txt"
-    $current = "$env:USERPROFILE\.ssh\northlake-9a-cert.pub"
-    $previous = [IO.File]::ReadAllText($list)
-    $oldId = Serial $old
-    $newId = Serial $next
-    $cardId = $cfg.cardId
-    if((($previous -split '\s+' | Where-Object {$_} | Sort-Object) -join ',') -ne
-       ((@($cardId,$oldId)|Sort-Object) -join ',')){throw 'Unexpected agent list'}
-    $alias = "$env:USERPROFILE\$newId-cert.pub"
-    $public = [IO.File]::ReadAllText($current)
-    if((Test-Path $alias) -or [IO.File]::ReadAllText("$env:USERPROFILE\$oldId-cert.pub").Trim() -cne $public.Trim()){throw 'Agent state changed'}
     [CardLink]::Bind($old.Handle,$next.Handle)
     try {
-        WritePublic $alias $public
-        WritePublic $list ($cardId+[Environment]::NewLine+$newId+[Environment]::NewLine)
         $store.Add($next)
         $linked = $store.Certificates.Find('FindByThumbprint',$next.Thumbprint,$false)
         if($linked.Count -ne 1 -or !$linked[0].HasPrivateKey){throw 'Missing link'}
@@ -115,11 +89,9 @@ public static class CardLink {
     } catch {
         $old.Archived = $false
         $store.Remove($next)
-        WritePublic $list $previous
-        if(Test-Path $alias){[IO.File]::Delete($alias)}
         throw
     }
-    Write-Output 'Renewed Windows smart-card leaf and SSH certificate association'
+    Write-Output 'Renewed Windows smart-card leaf and existing PIV key association'
 } catch {
     [Console]::Error.WriteLine('Renewal stopped at line '+$_.InvocationInfo.ScriptLineNumber+' ('+$_.Exception.GetType().Name+')')
     exit 1

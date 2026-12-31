@@ -23,9 +23,9 @@ import "./ssh.css";
 
 const { invoke } = window.__TAURI__.core;
 const pages = [
-  ["Windows", Monitor],
-  ["YubiKey", Usb],
-  ["SSH keys", KeyRound],
+  ["mTLS", Monitor],
+  ["SSH", KeyRound],
+  ["Inventory", Usb],
   ["Trust", ShieldCheck],
   ["Settings", Settings],
 ];
@@ -55,7 +55,8 @@ function Section({ title, detail, children }) {
 }
 function App() {
   const [state, set] = useState(null),
-    [page, go] = useState("Windows"),
+    [page, go] = useState("mTLS"),
+    [destination, chooseStore] = useState("Windows"),
     [message, say] = useState(""),
     [pending, wait] = useState(false),
     [busy, lock] = useState(false);
@@ -133,7 +134,8 @@ function App() {
   const { status, roots, personal, card, index, errors } = state;
   const session = status.session;
   const helpers = inventory(status, index);
-  const ssh = card.find((s) => s.slot === "9a")?.sshPublicKey;
+  const sshSlot = card.find((s) => s.slot === "9a");
+  const ssh = sshSlot?.sshPublicKey;
   const profiles = status.profiles || [];
   const chosen = card.find((s) => s.slot === slot);
   function request(profile, existing = null) {
@@ -359,7 +361,7 @@ function App() {
           ? session.identity +
             " · Session expires " +
             new Date(session.expiresAt * 1000).toLocaleString()
-          : "Sign in to request or revoke certificates."}
+          : "Sign in to request or revoke mTLS certificates."}
       </p>
       {!status.configured && <p role="alert">{status.configurationMessage}</p>}
       <nav className="flex flex-wrap gap-1">
@@ -377,11 +379,31 @@ function App() {
       </nav>
       {message && <p role="status">{message}</p>}
       <fieldset disabled={busy || pending}>
-        {page === "Windows" && (
+        {page === "mTLS" && (
           <>
             <Section
-              title="Windows certificates"
-              detail="New private keys stay in the Windows software key store."
+              title={(status.deploymentName || "Northlake") + " mTLS"}
+              detail="Choose where to create the private key for browser and client authentication."
+            >
+              <div role="group" aria-label="Private key location" className="key-location">
+                <Button aria-pressed={destination === "Windows"}
+                  variant={destination === "Windows" ? "default" : "outline"}
+                  onClick={() => chooseStore("Windows")}><Monitor size={16}/> Windows</Button>
+                <Button aria-pressed={destination === "YubiKey"}
+                  variant={destination === "YubiKey" ? "default" : "outline"}
+                  onClick={() => chooseStore("YubiKey")}><Usb size={16}/> YubiKey PIV</Button>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {destination === "Windows"
+                  ? "This PC only. Windows keeps the key in your user account."
+                  : "Portable. The YubiKey must be connected to use the certificate."}
+                {" "}Each request creates a separate certificate. The private key stays where it was created.
+              </p>
+            </Section>
+            {destination === "Windows" ? (
+            <Section
+              title="Windows personal store"
+              detail="Use this Windows account on this PC. The private key stays in the Windows software key store."
             >
               {errors[3] && <p role="alert">{errors[3]}</p>}
               {!profiles.length && <p>No profiles configured.</p>}
@@ -419,48 +441,16 @@ function App() {
                           });
                       }}
                     >
-                      {list.length ? "Replace" : "Request"}
+                      {list.length ? "Replace in Windows" : "Install in Windows"}
                     </Button>
                   </article>
                 );
               })}
             </Section>
+            ) : (
             <Section
-              title="Installed certificates"
-              detail="Windows · Current user · Personal"
-            >
-              {errors[1] ? (
-                <p role="alert">{errors[1]}</p>
-              ) : !personal.length ? (
-                <p>No personal certificates.</p>
-              ) : (
-                <>
-                  <div className="cert-list">
-                    <h2 className="cert-label">
-                      {status.deploymentName || "OpenBao"} and self-issued
-                      <span>{primary.length}</span>
-                    </h2>
-                    {primary.map(({ c, origin }) => cert(c, null, origin))}
-                    {!primary.length && <p>No matching certificates installed.</p>}
-                  </div>
-                  {other.length > 0 && (
-                    <details className="other-certs">
-                      <summary>
-                        Not managed by this app <span>{other.length}</span>
-                      </summary>
-                      {other.map((c) => cert(c))}
-                    </details>
-                  )}
-                </>
-              )}
-            </Section>
-          </>
-        )}
-        {page === "YubiKey" && (
-          <>
-            <Section
-              title="PIV enrollment"
-              detail="Connect one YubiKey. Enter your PIN only in the Windows PIV dialog. Touch the card if it flashes."
+              title="YubiKey PIV enrollment"
+              detail="Create a key on the card or reuse an existing key. If the card flashes, touch it. Enrollment can also require the management key."
             >
               {errors[2] && <p role="alert">{errors[2]}</p>}
               <div className="grid grid-cols-2 gap-3">
@@ -505,9 +495,15 @@ function App() {
                   />
                 </fieldset>
               </div>
+              {slot === "9a" && chosen?.hasPrivateKey && (
+                <p className="text-sm text-muted-foreground">
+                  Slot 9a also supplies SSH. Renewing with the same key preserves its fingerprint.
+                  For a separate browser identity, choose Windows or an unused compatible slot.
+                </p>
+              )}
               {slot !== "9a" && (
                 <p role="alert">
-                  Use 9a for browser authentication and SSH export.
+                  9a is the authentication slot. Other slots may not appear in browser certificate choosers.
                 </p>
               )}
               {!chosen?.hasPrivateKey && !chosen?.certificate && touchPolicy === "never" && (
@@ -533,6 +529,14 @@ function App() {
                   PIN and touch settings apply only to new keys.
                 </p>
               )}
+              {chosen?.certificate && (
+                <div className="slot-summary">
+                  <strong>Slot {slot} is occupied</strong>
+                  <p>{chosen.certificate.simpleName || chosen.certificate.subject}</p>
+                  <p>Existing PIN and touch policies stay with this key. Review it in Inventory before replacing a certificate.</p>
+                  <Button variant="outline" onClick={() => go("Inventory")}>View installed certificates</Button>
+                </div>
+              )}
               {profiles.map((p) => (
                 <article key={p.id}>
                   <strong>{p.label}</strong>
@@ -551,7 +555,41 @@ function App() {
                 </article>
               ))}
             </Section>
-            <Section title="PIV slots">
+            )}
+          </>
+        )}
+        {page === "Inventory" && (
+          <>
+            <Section
+              title="Installed certificates"
+              detail="Windows · Current user · Personal"
+            >
+              {errors[1] ? (
+                <p role="alert">{errors[1]}</p>
+              ) : !personal.length ? (
+                <p>No personal certificates.</p>
+              ) : (
+                <>
+                  <div className="cert-list">
+                    <h2 className="cert-label">
+                      {status.deploymentName || "OpenBao"} and self-issued
+                      <span>{primary.length}</span>
+                    </h2>
+                    {primary.map(({ c, origin }) => cert(c, null, origin))}
+                    {!primary.length && <p>No matching certificates installed.</p>}
+                  </div>
+                  {other.length > 0 && (
+                    <details className="other-certs">
+                      <summary>
+                        Not managed by this app <span>{other.length}</span>
+                      </summary>
+                      {other.map((c) => cert(c))}
+                    </details>
+                  )}
+                </>
+              )}
+            </Section>
+            <Section title="On the YubiKey" detail="PIV slots on the connected card">{errors[2] && <p role="alert">{errors[2]}</p>}{!card.length && !errors[2] && <p>Connect a YubiKey and refresh.</p>}
               {card.map((s) => (
                 <div key={s.slot}>
                   <strong>
@@ -576,18 +614,25 @@ function App() {
             </Section>
           </>
         )}
-        {page === "SSH keys" && (
+        {page === "SSH" && (
           <Section
-            title="Kanidm SSH keys"
-            detail="Only the public key is copied. Refresh after changing cards."
+            title="SSH access"
+            detail="YubiKey required · PIV authentication slot 9a. One approval covers both pilot hosts."
           >
             {errors[2] ||
               (ssh ? (
-                <SSHAccess key={ssh} value={ssh} />
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Current key: PIN {sshSlot?.pinPolicy || "unknown"} · Touch {sshSlot?.touchPolicy || "unknown"}.
+                    {sshSlot?.touchPolicy?.toLowerCase() === "cached" && " Touch is cached for 15 seconds."}
+                    {" "}New-key defaults never change existing keys.
+                  </p>
+                  <SSHAccess key={ssh} value={ssh} />
+                </>
               ) : (
                 <p>
                   Insert a YubiKey with a P-256 or RSA-2048 authentication certificate in 9a
-                  and refresh. Use YubiKey to enroll a new card.
+                  and refresh. Go to mTLS → YubiKey PIV to enroll slot 9a.
                 </p>
               ))}
           </Section>
