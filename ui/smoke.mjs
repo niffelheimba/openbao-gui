@@ -178,6 +178,8 @@ for (const [title, expected] of [
     selectSshSlot("9d");
     await pause();
     assert.match(document.body.textContent, /YubiKey connected\. Slot 9d is empty/);
+    assert.match(document.body.textContent, /CA your SSH issuer accepts/);
+    assert.doesNotMatch(document.body.textContent, /Go to mTLS/);
     assert.doesNotMatch(document.body.textContent, /Unlock SSH for 5 hours/);
     selectSshSlot("9a");
     await pause();

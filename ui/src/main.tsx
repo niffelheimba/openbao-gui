@@ -473,7 +473,7 @@ function App() {
               >
                 {errors[2] && <p role="alert">{errors[2]}</p>}
                 {chosen && !chosen.hasPrivateKey && !chosen.certificate && (
-                  <p role="status">YubiKey connected. Slot {slot} is empty and ready for enrollment.</p>
+                  <p role="status">YubiKey connected. Slot {slot} is empty. The selected certificate profile determines which services can use it.</p>
                 )}
               <div className="grid grid-cols-2 gap-3">
                 <Choice
@@ -682,7 +682,7 @@ function App() {
               ) : (
                 <p>
                   {sshSlot && !sshSlot.hasPrivateKey && !sshSlot.certificate
-                    ? <>YubiKey connected. Slot {sshChoice} is empty. Go to mTLS → YubiKey PIV and select {sshChoice} to create a key and client certificate.</>
+                    ? <>YubiKey connected. Slot {sshChoice} is empty. SSH needs a key and a client certificate from the CA your SSH issuer accepts. If no SSH-compatible profile is available, have your administrator provision one before creating a key for SSH.</>
                     : <>Check slot {sshChoice} in Inventory and refresh. SSH requires a P-256 or RSA-2048 key, its client certificate, and a matching smart-card identity in Windows Personal.</>}
                 </p>
               ))}
