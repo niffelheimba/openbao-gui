@@ -148,6 +148,11 @@ Use **SSH → Test SSH access** on two previously verified hosts. Keep the clien
 
 ## Recovery, release and roadmap
 
+### Planned desktop improvements
+
+- **Startup:** Center the certificate-store loading message in the window and show an accessible indeterminate progress bar until inventory loads. Replace the bar with the error and Retry if loading fails.
+- **PIV key deletion:** Add a separate **Delete private key** action to Inventory for supported devices. Keep **Remove certificate** certificate-only. Show the card, slot, fingerprint and affected sign-ins, require explicit confirmation and local management authorization, recheck the target immediately before deletion, and verify the result. Handle key-only slots and interrupted operations. Never reset PIV or delete a key during routine certificate removal.
+
 For a key-only slot, check the issuer before using **Resume**. The app reuses the private key and sends a new request. See [interruption scenarios and release checks](docs/OPERATIONS.md), [deployment](docs/DEPLOYMENT.md), [security](docs/SECURITY.md) and [pilot tests](docs/TESTING.md).
 
 The Windows preview includes PIV enrollment and renewal, key-only recovery, public SSH export and a two-host agent test. Hardware and release acceptance remain pending. The tag workflow is defined under .github/workflows. Confirm a compatible runner on your forge before relying on it.

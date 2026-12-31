@@ -64,6 +64,7 @@ function App() {
     [algorithm, algo] = useState("eccp256"),
     [pinPolicy, pin] = useState("once"),
     [touchPolicy, touch] = useState("never");
+  const [sshChoice, setSshChoice] = useState("9a");
   const generation = useRef(0),
     active = useRef(false);
   async function refresh() {
@@ -134,7 +135,6 @@ function App() {
   const { status, roots, personal, card, index, errors } = state;
   const session = status.session;
   const helpers = inventory(status, index);
-  const [sshChoice, setSshChoice] = useState("9a");
   const sshSlot = card.find((s) => s.slot === sshChoice);
   const ssh = sshSlot?.sshPublicKey;
   const profiles = status.profiles || [];
@@ -643,8 +643,9 @@ function App() {
                 </>
               ) : (
                 <p>
-                  Insert a YubiKey with a P-256 or RSA-2048 authentication certificate in {sshChoice}
-                  and refresh. Go to mTLS → YubiKey PIV to enroll slot {sshChoice}.
+                  {sshSlot && !sshSlot.hasPrivateKey && !sshSlot.certificate
+                    ? <>Slot {sshChoice} is empty. Go to mTLS → YubiKey PIV and select {sshChoice} to create a key and client certificate.</>
+                    : <>Check slot {sshChoice} in Inventory and refresh. SSH requires a P-256 or RSA-2048 key and its client certificate.</>}
                 </p>
               ))}
           </Section>

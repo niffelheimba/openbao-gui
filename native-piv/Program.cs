@@ -45,8 +45,17 @@ internal static class Program
         try
         {
             ApplicationConfiguration.Initialize();
-            using var guard = new Mutex(true, @"Local\NorthlakeOpenBaoPiv", out var acquired);
-            if (!acquired) return 8;
+            using var guard = new Mutex(false, @"Local\NorthlakeOpenBaoPiv");
+            // The tray retains a handle after releasing ownership. Opening an
+            // existing mutex says nothing about whether another writer owns it.
+            try
+            {
+                if (!guard.WaitOne(TimeSpan.FromSeconds(2))) return 8;
+            }
+            catch (AbandonedMutexException)
+            {
+                // WaitOne granted ownership. Read current card state from scratch.
+            }
             var cards = YubiKeyDevice.FindAll().ToArray();
             if (cards.Length == 0) return 11;
             if (cards.Length > 1) return 9;
