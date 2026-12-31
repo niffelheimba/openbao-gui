@@ -27,6 +27,10 @@ globalThis.confirm = () => false;
 const calls = [];
 let attempts = 0;
 let configured = false;
+let rejectStartupInventory;
+const firstInventory = new Promise((_, reject) => {
+  rejectStartupInventory = reject;
+});
 const cert = {
   thumbprint: "CC",
   subject: "CN=Pilot",
@@ -78,6 +82,8 @@ const replies = {
 window.__TAURI__ = {
   core: {
     invoke: async (name, body) => {
+      if (name === "list_all_personal_certificates" && rejectStartupInventory)
+        return firstInventory;
       if (name === "ssh_certificate") {
         return body.issue
           ? {
@@ -113,6 +119,19 @@ window.__TAURI__ = {
 const pause = () => new Promise((resolve) => setTimeout(resolve, 70));
 await import("../src/assets/desktop.js");
 await pause();
+const progress = document.querySelector("progress");
+assert.ok(progress);
+assert.equal(progress.hasAttribute("value"), false);
+assert.match(document.getElementById(progress.getAttribute("aria-labelledby")).textContent, /Opening certificate stores/);
+assert.equal(document.querySelector("main button"), null);
+rejectStartupInventory(Error("Test inventory unavailable"));
+rejectStartupInventory = null;
+await pause();
+assert.equal(document.querySelector("progress"), null);
+assert.match(document.querySelector('[role="alert"]').textContent, /Test inventory unavailable/);
+calls.length = 0;
+document.querySelector("main button").click();
+await pause();
 for (const [title, expected] of [
   ["Inventory", "Pilot"],
   ["mTLS", "Windows personal store"],
@@ -133,6 +152,8 @@ for (const [title, expected] of [
   );
   assert.equal(document.querySelectorAll("input[type=password]").length, 0);
   if (title === "Inventory") {
+    assert.ok(document.querySelector('[aria-label="Delete private key in slot 9a"]'));
+    assert.ok(document.querySelector('[aria-label="Delete private key in slot 9c"]'));
     const list = document.querySelector(".cert-list");
     assert.equal(list.querySelectorAll("article").length, 3);
     assert.match(list.textContent, /Card leaf/);

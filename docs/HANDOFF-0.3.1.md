@@ -119,6 +119,20 @@ apps; cleanup is the owner's decision. The `Northlake-PIV-Leaf-Renewal`
 scheduled task (next run 12:18 ET) will report "Missing Windows smart-card
 association" for the stale pilot leaf.
 
+## Desktop roadmap follow-up (after v0.3.2)
+
+The branch now includes centered startup progress and Retry for failed Windows
+Personal inventory, plus a separate native-confirmed **Delete private key**
+action. The deletion command checks device support, requires the user to review
+the card serial and slot public-key fingerprint, authorizes the write, rechecks
+the public key on the same session, and verifies that slot metadata is absent.
+It works on key-only slots and leaves any certificate in place.
+
+The Windows helper build, synthetic desktop smoke tests, PIV security checks,
+and Rust workspace tests passed. No card was modified. Use the spare-card
+acceptance steps in `docs/OPERATIONS.md` before including this work in a new
+release. The v0.3.2 tag still identifies the previously published build.
+
 ## Suggested pickup for the primary chat
 
 1. Review the three code commits (small; the bundle diff is a single line).

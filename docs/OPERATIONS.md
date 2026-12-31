@@ -14,6 +14,15 @@ Keep the same card connected. Sign in again if needed, refresh **YubiKey**, and 
 
 Resume creates a fresh CSR. It cannot replay a prior response. An application restart loses the in-memory transaction. A slot with only a key can also predate the app. Check the device physically because inventory cannot establish the provenance of a key without a certificate. Keep other card management tools closed during enrollment.
 
+For private-key deletion acceptance, use a spare YubiKey and disposable keys.
+Verify that cancel preserves the key, an unsupported card refuses the operation,
+and a card removed during confirmation cannot complete the deletion. Check both a
+key-only slot and one with a certificate: after approval and management
+authentication, Inventory should report no private key and the certificate
+should remain in place. After an interruption during deletion, refresh the same
+card before deciding whether to retry. Verify separately that certificate
+removal still leaves its private key in place.
+
 If the card is lost, revoke the certificate through your issuer and remove its SSH public key from Kanidm separately. Check propagation on enrolled hosts and close existing sessions. Keep a spare enrolled card and an independent administrator access path. Back up deployment configuration, public roots, serials and verified installer hashes. Replace lost non-exportable keys by re-enrolling.
 
 ## Windows release candidate

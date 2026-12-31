@@ -151,10 +151,15 @@ Use **SSH → Test SSH access** on two previously verified hosts. Keep the clien
 
 ## Recovery, release and roadmap
 
-### Planned desktop improvements
+Startup shows a centered progress bar while certificate inventory loads and
+offers **Retry** if Windows Personal inventory cannot be read.
 
-- **Startup:** Center the certificate-store loading message in the window and show an accessible indeterminate progress bar until inventory loads. Replace the bar with the error and Retry if loading fails.
-- **PIV key deletion:** Add a separate **Delete private key** action to Inventory for supported devices. Keep **Remove certificate** certificate-only. Show the card, slot, fingerprint and affected sign-ins, require explicit confirmation and local management authorization, recheck the target immediately before deletion, and verify the result. Handle key-only slots and interrupted operations. Never reset PIV or delete a key during routine certificate removal.
+**Inventory → Delete private key** is separate from certificate removal and
+works on supported YubiKeys, including key-only slots. Lock SSH first. The
+native confirmation identifies the card serial, slot, SHA-256 public-key
+fingerprint (SPKI), and possible impact. Deleting a key is permanent and leaves
+the slot's certificate and issuer records in place. If interrupted, reconnect
+the same card and refresh Inventory to establish whether the key remains.
 
 For a key-only slot, check the issuer before using **Resume**. The app reuses the private key and sends a new request. See [interruption scenarios and release checks](docs/OPERATIONS.md), [deployment](docs/DEPLOYMENT.md), [security](docs/SECURITY.md) and [pilot tests](docs/TESTING.md).
 

@@ -180,12 +180,55 @@ internal static class Program
                         if ((ushort)check.StatusWord is not (0x9000 or 0x6a82 or 0x6a88)) return 7;
                     }
                     break;
+                case "delete-key":
+                    if (args.Length != 2) return 1;
+                    return DeletePrivateKey(session, device, slot);
                 default: return 1;
             }
             return 0;
         }
 
         catch (Exception ex) { return DeviceFailure(ex); }
+    }
+
+    static int DeletePrivateKey(PivSession session, IYubiKeyDevice device, byte slot)
+    {
+        if (!device.HasFeature(YubiKeyFeature.PivMoveOrDeleteKey) ||
+            !device.HasFeature(YubiKeyFeature.PivMetadata) ||
+            device.SerialNumber is not { } serial) return 14;
+
+        var response = session.Connection.SendCommand(new GetMetadataCommand(slot));
+        if ((ushort)response.StatusWord == 0x6a88) return 6;
+        if ((ushort)response.StatusWord != 0x9000 ||
+            response.GetData().PublicKeyParameters is not { } key) return 5;
+
+        var publicKey = key.ExportSubjectPublicKeyInfo();
+        var fingerprint = Convert.ToHexString(SHA256.HashData(publicKey));
+        var impact = slot switch
+        {
+            0x9a => "Smart-card sign-in, client TLS and SSH may stop working.",
+            0x9d => "SSH, client TLS and access to data encrypted for this key may stop working.",
+            0x9c => "Document or code signing with this key may stop working.",
+            _ => "Card authentication using this key may stop working."
+        };
+        if (MessageBox.Show(
+            $"Permanently delete the private key from YubiKey {serial}, slot {slot:X2}?\n\nPublic key SHA-256 (SPKI):\n{fingerprint}\n\n{impact}\nAny stored certificate stays in the slot, and its issuer is not contacted.",
+            "OpenBao · Delete PIV private key", MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return 2;
+
+        AuthorizeWrite(session);
+        var current = session.Connection.SendCommand(new GetMetadataCommand(slot));
+        if ((ushort)current.StatusWord != 0x9000 ||
+            current.GetData().PublicKeyParameters is not { } currentKey ||
+            !currentKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(publicKey)) return 6;
+
+        // A disconnect after the command can leave the outcome unknown.
+        failure = 21;
+        if ((ushort)session.Connection.SendCommand(new DeleteKeyCommand(slot)).StatusWord != 0x9000)
+            return 21;
+        return (ushort)session.Connection.SendCommand(new GetMetadataCommand(slot)).StatusWord == 0x6a88
+            ? 0 : 21;
     }
 
     static void AuthorizeWrite(PivSession session)

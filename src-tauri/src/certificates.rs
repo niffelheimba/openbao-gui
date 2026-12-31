@@ -368,12 +368,13 @@ pub(crate) fn piv_error(code: Option<i32>) -> &'static str {
         Some(18) => "Smart card busy. Close other card tools and refresh.",
         Some(19) => "PIN rejected. One attempt remains. Stop and verify your recovery options.",
         Some(20) => "PIN rejected. Two attempts remain. Check your PIN before continuing.",
+        Some(21) => "Could not verify private-key deletion. Reconnect the same YubiKey and refresh Inventory before retrying.",
         _ => "PIV operation failed. Check the card and remaining PIN attempts before retrying. Generated keys stay on the card.",
     }
 }
 
 #[cfg(not(windows))]
-fn native_piv(_: &[&str]) -> AppResult<()> {
+pub(crate) fn native_piv(_: &[&str]) -> AppResult<()> {
     Err(AppError::Certificate("Windows required".into()))
 }
 

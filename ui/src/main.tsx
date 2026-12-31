@@ -69,6 +69,7 @@ function App() {
     active = useRef(false);
   async function refresh() {
     const id = ++generation.current;
+    set((previous) => previous?.loadError !== undefined ? null : previous);
     try {
       const status = await invoke("get_app_status");
       const [roots, personal, card, profiles] = await Promise.allSettled([
@@ -80,7 +81,7 @@ function App() {
           : Promise.resolve([]),
       ]);
       if (id !== generation.current) return;
-      set({
+      const next = {
         status,
         roots: roots.value || [],
         personal: personal.value || [],
@@ -91,11 +92,16 @@ function App() {
         errors: [roots, personal, card, profiles].map((v) =>
           v.status === "rejected" ? String(v.reason) : "",
         ),
-      });
+      };
+      // A missing YubiKey is normal; keep that error in the card view.
+      set((previous) =>
+        !previous?.status && personal.status === "rejected"
+          ? { loadError: String(personal.reason) }
+          : next,
+      );
     } catch (e) {
       if (id === generation.current) {
-        set(null);
-        say(String(e));
+        set({ loadError: String(e) });
       }
     }
   }
@@ -125,11 +131,23 @@ function App() {
       lock(false);
     }
   }
-  if (!state)
+  if (!state || state.loadError !== undefined)
     return (
-      <main>
-        <p>{message || "Opening certificate stores…"}</p>
-        <Button onClick={refresh}>Retry</Button>
+      <main className="grid min-h-dvh place-content-center gap-3 text-center">
+        {state ? (
+          <>
+            <p role="alert">Could not load certificate stores. {state.loadError}</p>
+            <Button className="justify-self-center" onClick={refresh}>Retry</Button>
+          </>
+        ) : (
+          <>
+            <p id="startup-progress-label">Opening certificate stores…</p>
+            <progress
+              className="h-2 w-56 justify-self-center accent-current"
+              aria-labelledby="startup-progress-label"
+            />
+          </>
+        )}
       </main>
     );
   const { status, roots, personal, card, index, errors } = state;
@@ -609,6 +627,18 @@ function App() {
                     cert(s.certificate, s)
                   ) : (
                     <p>No certificate</p>
+                  )}
+                  {s.hasPrivateKey && (
+                    <Button
+                      variant="destructive"
+                      aria-label={`Delete private key in slot ${s.slot}`}
+                      onClick={() => run(async () => {
+                        await invoke("delete_yubikey_private_key", { slot: s.slot });
+                        return `Private key deleted from slot ${s.slot}. Any stored certificate remains.`;
+                      }, "Review the card and slot in the native confirmation dialog.")}
+                    >
+                      Delete private key
+                    </Button>
                   )}
                 </div>
               ))}

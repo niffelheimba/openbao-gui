@@ -755,6 +755,28 @@ async fn remove_yubikey_certificate(
     .map_err(|_| AppError::Internal)?
 }
 
+#[tauri::command]
+async fn delete_yubikey_private_key(slot: String) -> AppResult<()> {
+    if !matches!(slot.as_str(), "9a" | "9c" | "9d" | "9e") {
+        return Err(AppError::Certificate("Unsupported PIV slot.".into()));
+    }
+    let guard = CARD_WRITE
+        .try_lock()
+        .map_err(|_| AppError::Certificate("A card operation is already in progress.".into()))?;
+    tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        #[cfg(windows)]
+        if ssh_certificate::ssh_unlocked() {
+            return Err(AppError::Certificate(
+                "Lock SSH before deleting a private key.".into(),
+            ));
+        }
+        certificates::native_piv(&["delete-key", &slot])
+    })
+    .await
+    .map_err(|_| AppError::Internal)?
+}
+
 fn infer_certificate_pki_mount(
     config: &DeploymentConfig,
     requested: Option<&str>,
@@ -979,6 +1001,7 @@ pub fn run() {
             ssh_certificate::lock_ssh,
             ssh_certificate::ssh_unlocked,
             remove_yubikey_certificate,
+            delete_yubikey_private_key,
             list_certificate_status,
             issue_yubikey_certificate,
             issue_certificate
