@@ -43,6 +43,18 @@ pub struct RuntimeState {
     pub pending_root: Option<crate::config::RootConfig>,
 }
 
+impl RuntimeState {
+    pub fn discard_expired_session(&mut self, now: u64) {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.expires_at <= now)
+        {
+            self.session = None;
+        }
+    }
+}
+
 pub struct AppState {
     pub config: DeploymentConfig,
     pub api: OpenBaoClient,

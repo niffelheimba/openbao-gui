@@ -72,6 +72,9 @@ function App() {
     set((previous) => previous?.loadError !== undefined ? null : previous);
     try {
       const status = await invoke("get_app_status");
+      if (id !== generation.current) return;
+      set((previous) => previous?.status ? { ...previous, status } : previous);
+      if (!status.session) say((previous) => previous === "Signed in." ? "" : previous);
       const [roots, personal, card, profiles] = await Promise.allSettled([
         invoke("list_embedded_roots"),
         invoke("list_all_personal_certificates"),
@@ -339,7 +342,10 @@ function App() {
     wait(true);
     say("Finish sign-in in your browser.");
     try {
-      await invoke("login");
+      const session = await invoke("login");
+      set((previous) => previous?.status
+        ? { ...previous, status: { ...previous.status, session } }
+        : previous);
       say("Signed in.");
     } catch (e) {
       say(String(e));

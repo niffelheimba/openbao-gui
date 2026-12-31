@@ -27,6 +27,7 @@ globalThis.confirm = () => false;
 const calls = [];
 let attempts = 0;
 let configured = false;
+let inventoryAfterLogin;
 let rejectStartupInventory;
 const firstInventory = new Promise((_, reject) => {
   rejectStartupInventory = reject;
@@ -86,6 +87,12 @@ const replies = {
 window.__TAURI__ = {
   core: {
     invoke: async (name, body) => {
+      if (name === "login") {
+        replies.get_app_status.session = { identity: "Pilot", expiresAt: 1900000000 };
+        return replies.get_app_status.session;
+      }
+      if (name === "list_yubikey_certificates" && inventoryAfterLogin)
+        return inventoryAfterLogin;
       if (name === "list_all_personal_certificates" && rejectStartupInventory)
         return firstInventory;
       if (name === "ssh_certificate") {
@@ -270,6 +277,22 @@ for (const [title, expected] of [
     );
 }
 assert.deepEqual(calls.sort(), [...Object.keys(replies), "ssh_unlocked"].sort());
+replies.get_app_status.session = null;
+document.querySelector('[aria-label="Refresh inventory"]').click();
+await pause();
+[...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === "SSH").click();
+await pause();
+[...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("9d ·")).click();
+await pause();
+assert.ok([...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Enroll dedicated SSH key").disabled);
+let finishInventory;
+inventoryAfterLogin = new Promise((resolve) => { finishInventory = resolve; });
+[...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Sign in").click();
+await pause();
+assert.ok([...document.querySelectorAll("header button")].some((b) => b.textContent.trim() === "Sign out"));
+assert.equal([...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Enroll dedicated SSH key").disabled, false);
+finishInventory(replies.list_yubikey_certificates);
+await pause();
 console.log("Five desktop views rendered against synthetic Tauri data");
 dom.window.close();
 process.exit(0);

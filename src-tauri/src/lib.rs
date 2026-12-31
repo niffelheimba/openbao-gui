@@ -50,7 +50,8 @@ struct ProfileIdentity {
 
 #[tauri::command]
 async fn get_app_status(state: tauri::State<'_, AppState>) -> AppResult<AppStatus> {
-    let runtime = state.runtime.lock().await;
+    let mut runtime = state.runtime.lock().await;
+    runtime.discard_expired_session(unix_now());
     let profile_identities = runtime
         .session
         .as_ref()
@@ -201,6 +202,7 @@ async fn login(
     let cancel = CancellationToken::new();
     {
         let mut runtime = state.runtime.lock().await;
+        runtime.discard_expired_session(unix_now());
         if let Some(session) = &runtime.session {
             return Ok(PublicSession::from(session));
         }
@@ -358,14 +360,7 @@ async fn with_active_session<T>(
     read: impl FnOnce(&state::Session) -> AppResult<T>,
 ) -> AppResult<T> {
     let mut runtime = state.runtime.lock().await;
-    if runtime
-        .session
-        .as_ref()
-        .is_some_and(|session| session.expires_at <= unix_now())
-    {
-        runtime.session = None;
-        return Err(AppError::NotAuthenticated);
-    }
+    runtime.discard_expired_session(unix_now());
     let session = runtime.session.as_ref().ok_or(AppError::NotAuthenticated)?;
     read(session)
 }
