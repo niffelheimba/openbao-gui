@@ -42,10 +42,21 @@ try {
     if (!$split.Contains('--connect-ssh pilot 9d') -or !$split.Contains('9d-cert.pub') -or $split.Contains('9a-cert.pub') -or !$split.EndsWith($prior)) {
         throw 'Slot selection or prompt hook missing'
     }
+    & $install @argsForPilot
+    $leading = "Host unrelated-before.invalid`r`n    User keep`r`n"
+    [IO.File]::WriteAllText($config, $leading + [IO.File]::ReadAllText($config))
+    & $install -UseDedicatedSshKey -Client $program
+    $migrated = [IO.File]::ReadAllText($config)
+    if (!$migrated.StartsWith($leading) -or !$migrated.EndsWith($prior) -or
+        !$migrated.Contains('--connect-ssh pilot 9d') -or !$migrated.Contains('9d-cert.pub') -or
+        $migrated.Contains('9a-cert.pub') -or
+        ([IO.File]::ReadAllText($pinFile)).Trim() -cne ('SHA256:'+('A'*43))) {
+        throw 'Dedicated-slot switch changed unrelated config or host pins.'
+    }
     & $install @argsForPilot -Slot 9d -ManualUnlock
     if (![IO.File]::ReadAllText($config).Contains('--check-ssh pilot 9d')) { throw 'Manual-only preflight missing' }
     & $install -Remove
-    if ([IO.File]::ReadAllText($config) -cne $prior){throw 'Rollback failed'}
+    if ([IO.File]::ReadAllText($config) -cne ($leading + $prior)){throw 'Rollback failed'}
     Write-Host 'Windows SSH hook checks passed'
 } finally {
     Remove-Item -LiteralPath $root.FullName -Recurse -Force

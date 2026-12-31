@@ -155,10 +155,15 @@ function App() {
   const helpers = inventory(status, index);
   const sshSlot = card.find((s) => s.slot === sshChoice);
   const ssh = sshSlot?.sshPublicKey;
-  const profiles = status.profiles || [];
+  const profiles = (status.profiles || []).filter((profile) => !profile.ssh_piv);
+  const sshProfile = (status.profiles || []).find((profile) => profile.ssh_piv);
   const chosen = card.find((s) => s.slot === slot);
   function request(profile, existing = null) {
-    const target = existing?.slot || slot;
+    const dedicated = Boolean(profile.ssh_piv);
+    const target = dedicated ? "9d" : (existing?.slot || slot);
+    const keyAlgorithm = dedicated ? "rsa2048" : algorithm;
+    const usePinPolicy = dedicated ? "once" : pinPolicy;
+    const useTouchPolicy = dedicated ? "cached" : touchPolicy;
     if (
       !confirm(
         existing
@@ -174,13 +179,13 @@ function App() {
               profile.label +
               "? This sends a new request. Check OpenBao for an earlier issuance first."
           : "Generate a new " +
-              algorithm +
+              keyAlgorithm +
               " key in " +
               target +
               "? PIN " +
-              pinPolicy +
+              usePinPolicy +
               ", touch " +
-              touchPolicy +
+              useTouchPolicy +
               ". Interrupted issuance may leave a key on the card.",
       )
     )
@@ -192,9 +197,9 @@ function App() {
           request: {
             profileId: profile.id,
             slot: target,
-            algorithm,
-            pinPolicy,
-            touchPolicy,
+            algorithm: keyAlgorithm,
+            pinPolicy: usePinPolicy,
+            touchPolicy: useTouchPolicy,
             replaceExisting: !!existing,
             expectedThumbprint: existing?.certificate?.thumbprint ?? null,
           },
@@ -669,6 +674,32 @@ function App() {
                 : "Use a different key and client certificate in slot 9d for SSH. This keeps the SSH identity separate from web sign-in in 9a."}
               {" "}This selector only changes what you view or unlock here. Set the same slot in the Windows SSH setup script to switch your host connections.
             </p>
+            {sshChoice === "9d" && sshProfile && sshSlot && !sshSlot.certificate && (
+              <div>
+                <p>{session ? "This enrolls slot 9d with the dedicated SSH client CA. Slot 9a is kept for web sign-in." : "Sign in with the approved OpenBao pilot account to enroll slot 9d."}</p>
+                <Button disabled={!session} onClick={() => request(sshProfile, sshSlot.hasPrivateKey ? sshSlot : null)}>
+                  {sshSlot.hasPrivateKey ? "Resume dedicated SSH enrollment" : "Enroll dedicated SSH key"}
+                </Button>
+              </div>
+            )}
+            {sshChoice === "9d" && sshSlot?.certificate && sshSlot.hasPrivateKey && (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => run(async () => {
+                  await invoke("link_ssh_certificate_to_windows");
+                  return "The slot 9d certificate is linked to its YubiKey key in Windows.";
+                })}>Link certificate to Windows</Button>
+                {sshProfile && <Button variant="outline" disabled={!session} onClick={() => request(sshProfile, sshSlot)}>
+                  Renew dedicated SSH certificate
+                </Button>}
+                {sshProfile && <Button disabled={!session} onClick={() => {
+                  if (!confirm("Use slot 9d for the SSH hosts already managed by OpenBao? Your SSH config will be backed up.")) return;
+                  run(async () => {
+                    await invoke("use_dedicated_ssh_key");
+                    return "Your configured OpenBao SSH hosts now use slot 9d. Connect from VS Code to unlock.";
+                  });
+                }}>Use 9d for configured SSH hosts</Button>}
+              </div>
+            )}
             {errors[2] ||
               (ssh ? (
                 <>
@@ -682,7 +713,7 @@ function App() {
               ) : (
                 <p>
                   {sshSlot && !sshSlot.hasPrivateKey && !sshSlot.certificate
-                    ? <>YubiKey connected. Slot {sshChoice} is empty. SSH needs a key and a client certificate from the CA your SSH issuer accepts. If no SSH-compatible profile is available, have your administrator provision one before creating a key for SSH.</>
+                    ? <>YubiKey connected. Slot {sshChoice} is empty. {sshChoice === "9d" && sshProfile ? "Use the dedicated enrollment above." : "SSH needs a key and a client certificate from the CA your SSH issuer accepts. If no SSH-compatible profile is available, have your administrator provision one before creating a key for SSH."}</>
                     : <>Check slot {sshChoice} in Inventory and refresh. SSH requires a P-256 or RSA-2048 key, its client certificate, and a matching smart-card identity in Windows Personal.</>}
                 </p>
               ))}

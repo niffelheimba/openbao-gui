@@ -56,8 +56,9 @@ foreach ($profile in @($config.profiles)) {
     if (@($profile.expected_eku_oids) -notcontains $required) {
         throw "Profile '$($profile.id)' is missing required EKU $required."
     }
-    if ($profile.destination_store -ne 'My' -or $profile.key_algorithm -ne 'rsa-3072') {
-        throw "Profile '$($profile.id)' must use CurrentUser\My and rsa-3072."
+    $expectedAlgorithm = if ($profile.ssh_piv) { 'rsa-2048' } else { 'rsa-3072' }
+    if ($profile.destination_store -ne 'My' -or $profile.key_algorithm -ne $expectedAlgorithm) {
+        throw "Profile '$($profile.id)' must use CurrentUser\My and $expectedAlgorithm."
     }
 }
 

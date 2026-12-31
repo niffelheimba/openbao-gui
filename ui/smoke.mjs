@@ -47,7 +47,10 @@ const replies = {
     configured: true,
     deploymentName: "Test",
     session: { identity: "Pilot", expiresAt: 1900000000 },
-    profiles: [{ id: "test", label: "Work", pki_mount: "pki" }],
+    profiles: [
+      { id: "test", label: "Work", pki_mount: "pki" },
+      { id: "pilot-ssh", label: "Dedicated SSH", pki_mount: "pilot", ssh_piv: {} },
+    ],
     profileIdentities: [{ profileId: "test", identity: "Pilot" }],
     serverSettings: { address: "https://example.invalid" },
   },
@@ -178,7 +181,10 @@ for (const [title, expected] of [
     selectSshSlot("9d");
     await pause();
     assert.match(document.body.textContent, /YubiKey connected\. Slot 9d is empty/);
-    assert.match(document.body.textContent, /CA your SSH issuer accepts/);
+    assert.match(document.body.textContent, /Use the dedicated enrollment above/);
+    assert.ok([...document.querySelectorAll("button")].some(
+      (button) => button.textContent.trim() === "Enroll dedicated SSH key",
+    ));
     assert.doesNotMatch(document.body.textContent, /Go to mTLS/);
     assert.doesNotMatch(document.body.textContent, /Unlock SSH for 5 hours/);
     selectSshSlot("9a");
@@ -228,6 +234,7 @@ for (const [title, expected] of [
     assert.doesNotMatch(document.body.textContent, /dashboard|portal/i);
   }
   if (title === "mTLS") {
+    assert.doesNotMatch(document.body.textContent, /Enroll dedicated SSH key|Dedicated SSH/);
     const destinations = document.querySelector('[role=group][aria-label="Private key location"]');
     assert.ok(destinations);
     assert.equal(destinations.querySelector('[aria-pressed=true]').textContent.trim(), "Windows");

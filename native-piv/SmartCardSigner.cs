@@ -9,10 +9,13 @@ internal sealed class SmartCardSigner : IDisposable
 {
     private readonly AsymmetricAlgorithm signer;
     private readonly CngKey key;
-    private SmartCardSigner(AsymmetricAlgorithm privateKey, CngKey handle)
+    internal byte[] CertificateThumbprint { get; }
+
+    private SmartCardSigner(AsymmetricAlgorithm privateKey, CngKey handle, byte[] certificateThumbprint)
     {
         signer = privateKey;
         key = handle;
+        CertificateThumbprint = certificateThumbprint;
     }
     internal static SmartCardSigner Open(X509Certificate2 leaf)
     {
@@ -31,7 +34,7 @@ internal sealed class SmartCardSigner : IDisposable
             if (k.Provider?.Provider != "Microsoft Smart Card Key Storage Provider" || k.IsEphemeral ||
                 !provider.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(leaf.PublicKey.ExportSubjectPublicKeyInfo()))
                 throw new InvalidDataException();
-            return new SmartCardSigner(provider,k);
+            return new SmartCardSigner(provider, k, identity.GetCertHash());
         }
         catch { provider.Dispose(); throw; }
     }

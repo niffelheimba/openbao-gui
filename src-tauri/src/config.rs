@@ -82,6 +82,15 @@ pub struct CertificateProfile {
     pub destination_store: String,
     pub key_algorithm: String,
     pub expected_eku_oids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_piv: Option<SshPivProfile>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SshPivProfile {
+    pub client_ca_sha256: String,
+    pub email: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -248,9 +257,35 @@ impl DeploymentConfig {
             if let Some(claim) = &profile.san_claim {
                 validate_claim("profile san_claim", claim)?;
             }
-            if profile.destination_store != "My" || profile.key_algorithm != "rsa-3072" {
+            if let Some(ssh) = &profile.ssh_piv {
+                let valid_email = ssh.email.split_once('@').is_some_and(|(name, domain)| {
+                    !name.is_empty()
+                        && !domain.is_empty()
+                        && ssh
+                            .email
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"@._+-".contains(&b))
+                        && !domain.contains('@')
+                });
+                if profile.purpose != CertificatePurpose::Mtls
+                    || profile.san_claim.is_some()
+                    || !valid_email
+                    || ssh.client_ca_sha256.len() != 64
+                    || !ssh.client_ca_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    return Err(AppError::Configuration(
+                        "dedicated SSH PIV profiles require mTLS, a fixed email SAN and a client CA fingerprint".into(),
+                    ));
+                }
+            }
+            let expected_algorithm = if profile.ssh_piv.is_some() {
+                "rsa-2048"
+            } else {
+                "rsa-3072"
+            };
+            if profile.destination_store != "My" || profile.key_algorithm != expected_algorithm {
                 return Err(AppError::Configuration(format!(
-                    "profile {} must use My and rsa-3072 in v1",
+                    "profile {} must use My and {expected_algorithm} in v1",
                     profile.id
                 )));
             }

@@ -91,6 +91,7 @@ pub struct AcceptancePolicy<'a> {
     pub expected_san: Option<&'a str>,
     pub expected_purpose: &'a CertificatePurpose,
     pub expected_eku_oids: &'a [String],
+    pub require_single_email_san: bool,
 }
 
 impl PendingRequest {
@@ -232,6 +233,60 @@ pub fn check_slot(slot: &str, expected: Option<&str>, key: bool) -> AppResult<()
     Ok(())
 }
 
+pub fn check_dedicated_ssh_issuer(
+    client_ca: &str,
+    expected_ca: &str,
+    allow_expired: bool,
+) -> AppResult<()> {
+    let directory = tempfile::tempdir().map_err(|_| AppError::Internal)?;
+    let path = directory.path().join("ssh-leaf.pem");
+    let result = run_ykman(&["piv", "certificates", "export", "9d", path_text(&path)?])?;
+    if !certificate_present(&result, path.is_file())? {
+        return Err(AppError::Certificate(
+            "Enroll the dedicated SSH certificate in slot 9d first.".into(),
+        ));
+    }
+    let leaf = std::fs::read(&path).map_err(|_| AppError::Internal)?;
+    let pem = ::pem::parse(leaf)
+        .map_err(|_| AppError::Certificate("Invalid slot 9d certificate.".into()))?;
+    let (_, cert) = X509Certificate::from_der(pem.contents())
+        .map_err(|_| AppError::Certificate("Invalid slot 9d certificate.".into()))?;
+    if !allow_expired && !cert.validity().is_valid() {
+        return Err(AppError::Certificate(
+            "The slot 9d certificate has expired or is not yet valid.".into(),
+        ));
+    }
+    validate_chain(&cert, &[client_ca.to_owned()], &[expected_ca.to_owned()])?;
+    Ok(())
+}
+
+pub fn switch_ssh_configuration() -> AppResult<()> {
+    let exe = std::env::current_exe().map_err(|_| AppError::Internal)?;
+    let script = exe.with_file_name("Enable-PivSsh.ps1");
+    let output = run_windows(
+        "powershell.exe",
+        &[
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            path_text(&script)?,
+            "-UseDedicatedSshKey",
+            "-Client",
+            path_text(&exe)?,
+        ],
+    )?;
+    if !output.status.success() {
+        return Err(AppError::Certificate(command_error(
+            "Could not switch the existing OpenBao-managed SSH host configuration",
+            &output,
+        )));
+    }
+    Ok(())
+}
+
 fn slot_matches(s: &YubiKeySlotCertificate, expected: Option<&str>, key: bool) -> bool {
     s.has_private_key == key && s.certificate.as_ref().map(|c| c.thumbprint.as_str()) == expected
 }
@@ -296,7 +351,7 @@ pub fn import_yubikey_certificate(
     certificate_pem: &str,
     chain_pems: &[String],
     policy: AcceptancePolicy<'_>,
-    _delete_key_on_failure: bool,
+    link_windows: bool,
 ) -> AppResult<IssuedCertificate> {
     let metadata = validate_issued_certificate(csr_pem, certificate_pem, chain_pems, &policy)
         .map(|(metadata, _)| metadata)?;
@@ -304,7 +359,11 @@ pub fn import_yubikey_certificate(
     std::fs::write(&cert_path, certificate_pem).map_err(|_| {
         AppError::Certificate("could not stage the signed YubiKey certificate".into())
     })?;
-    native_piv(&["import", &request.slot, path_text(&cert_path)?])?;
+    let mut args = vec!["import", &request.slot, path_text(&cert_path)?];
+    if link_windows {
+        args.push("link-windows");
+    }
+    native_piv(&args)?;
     Ok(metadata)
 }
 
@@ -354,6 +413,8 @@ pub(crate) fn piv_error(code: Option<i32>) -> &'static str {
         Some(34) => "The SSH issuer's TLS handshake failed. Check the issuer's server trust chain and whether it trusts the client certificate in the selected PIV slot.",
         Some(35) => "The connection to the SSH issuer failed or closed before enrollment. Check issuer reachability and that the selected PIV slot has a client certificate from the issuer's accepted client CA.",
         Some(36) => "Could not read the enrollment response or write the certificate.",
+        Some(42) => "Windows could not link the card certificate to its smart-card key. Refresh Inventory. If the slot has its certificate, reinsert the YubiKey and use Link certificate to Windows on the SSH tab.",
+        Some(43) => "Windows did not return the selected YubiKey certificate and PIN. Choose the certificate for the configured slot and retry.",
         Some(32) => "The issuer or SSH signer is unavailable. Check HTTPS trust, PIN approval and the signing role.",
         Some(8) => "Another PIV operation is active. Finish it before continuing.",
         Some(9) => "Multiple YubiKeys detected. Leave only the intended card connected.",
@@ -957,6 +1018,20 @@ fn validate_issued_certificate(
         ));
     }
     if let Some(expected_san) = policy.expected_san {
+        if policy.require_single_email_san {
+            let san = cert.subject_alternative_name().ok().flatten();
+            if !san.is_some_and(|extension| {
+                matches!(
+                    extension.value.general_names.as_slice(),
+                    [GeneralName::RFC822Name(email)] if email.eq_ignore_ascii_case(expected_san)
+                )
+            }) {
+                return Err(AppError::Certificate(
+                    "The dedicated SSH certificate must contain exactly its approved email SAN."
+                        .into(),
+                ));
+            }
+        }
         let san_matches =
             cert.extensions()
                 .iter()
@@ -1453,6 +1528,7 @@ mod tests {
             pki_role: "mtls".into(),
             subject_claim: "email".into(),
             san_claim: Some("email".into()),
+            ssh_piv: None,
             destination_store: "My".into(),
             key_algorithm: "rsa-3072".into(),
             expected_eku_oids: vec!["1.3.6.1.5.5.7.3.2".into()],
@@ -1530,6 +1606,7 @@ mod tests {
             pki_role: "test".into(),
             subject_claim: "email".into(),
             san_claim: Some("email".into()),
+            ssh_piv: None,
             destination_store: "My".into(),
             key_algorithm: "rsa-3072".into(),
             expected_eku_oids: vec!["1.3.6.1.5.5.7.3.2".into()],

@@ -7,7 +7,10 @@ param(
     [ValidateSet("9a","9d")][string]$Slot="9a",
     [Parameter(ParameterSetName="Add")][switch]$PromptOnConnect,
     [Parameter(ParameterSetName="Add")][switch]$ManualUnlock,
-    [Parameter(ParameterSetName="Add")][string]$Client = "$env:LOCALAPPDATA\OpenBao Certificate Client\openbao-certificate-client.exe",
+    [Parameter(ParameterSetName="Add")]
+    [Parameter(ParameterSetName="Switch")]
+    [string]$Client = "$env:LOCALAPPDATA\OpenBao Certificate Client\openbao-certificate-client.exe",
+    [Parameter(Mandatory,ParameterSetName="Switch")][switch]$UseDedicatedSshKey,
     [Parameter(Mandatory,ParameterSetName="Remove")][switch]$Remove
 )
 
@@ -25,20 +28,36 @@ if (Test-Path -LiteralPath $config) {
     $old = [IO.File]::ReadAllText($config, $utf8)
 }
 $rest = $old
+$prefix = ''
+$managed = ''
 if ($old.Contains($begin) -or $old.Contains($end)) {
-    if (!$old.StartsWith("$begin`r`n") -or $old.Split([string[]]@($begin),[StringSplitOptions]::None).Length -ne 2 -or
+    $start = [regex]::Match($old, "(?m)^$([regex]::Escape($begin))\r?\n")
+    $finish = [regex]::Match($old, "(?m)^$([regex]::Escape($end))\r?\n")
+    if (!$start.Success -or !$finish.Success -or $finish.Index -le $start.Index -or
+        $old.Split([string[]]@($begin),[StringSplitOptions]::None).Length -ne 2 -or
         $old.Split([string[]]@($end),[StringSplitOptions]::None).Length -ne 2) {
         throw 'Existing PIV configuration is ambiguous. Inspect your SSH config before continuing.'
     }
-    $index = $old.IndexOf("$end`r`n")
-    if ($index -lt 0) { throw 'Missing end marker.' }
-    $rest = $old.Substring($index + $end.Length + 2)
+    $prefix = $old.Substring(0, $start.Index)
+    $limit = $finish.Index + $finish.Length
+    $managed = $old.Substring($start.Index, $limit - $start.Index)
+    $rest = $old.Substring($limit)
+}
+
+if ($UseDedicatedSshKey) {
+    $hookPattern = '(?m)^(Match originalhost [a-zA-Z0-9*.,_-]+ user ([a-z_][a-z0-9_-]{0,62}) exec )"[^"\r\n]+ --(?:connect-ssh|check-ssh|ensure-ssh) \2(?: 9[ad])?"(?=\r?$)'
+    $identityPattern = '(?m)^    IdentityFile ~/\.ssh/northlake-9[ad]-cert\.pub(?=\r?$)'
+    $hooks = [regex]::Matches($managed, $hookPattern)
+    if ($hooks.Count -ne 1 -or [regex]::Matches($managed, $identityPattern).Count -ne 1) {
+        throw 'No current OpenBao-managed SSH host block could be switched. Enroll the hosts with this script first.'
+    }
+    $Principal = $hooks[0].Groups[2].Value
 }
 
 if ($Remove) {
-    $next = $rest
+    $next = $prefix + $rest
 } else {
-    if ($Principal -ceq 'root' -or $Principal -cnotmatch '^[a-z_][a-z0-9_-]{0,62}$' -or !$Hosts.Count) { throw 'Invalid SSH principal or hosts.' }
+    if ($Principal -ceq 'root' -or $Principal -cnotmatch '^[a-z_][a-z0-9_-]{0,62}$' -or (!$UseDedicatedSshKey -and !$Hosts.Count)) { throw 'Invalid SSH principal or hosts.' }
     foreach ($name in $Hosts) {
         if ($name -notmatch '^(\*\.)?[a-zA-Z0-9][a-zA-Z0-9._-]{0,251}$') {
             throw 'Use exact host aliases, IP addresses or a trusted suffix such as *.lab.example.test.'
@@ -57,6 +76,14 @@ if ($Remove) {
         }
         $exe = $short
     }
+    if ($UseDedicatedSshKey) {
+        $managed = [regex]::Replace($managed, $hookPattern, {
+            param($match)
+            $match.Groups[1].Value + '"' + $exe + " --connect-ssh $Principal 9d" + '"'
+        })
+        $managed = [regex]::Replace($managed, $identityPattern, '    IdentityFile ~/.ssh/northlake-9d-cert.pub')
+        $next = $prefix + $managed + $rest
+    } else {
     $policy = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Northlake\PivIssuer'
     if (!$policy.Endpoint -or !$policy.CA) { throw 'Configure the trusted issuer in 64-bit PowerShell first.' }
     $pinFile = Join-Path $folder 'northlake-piv-hosts.sha256'
@@ -95,10 +122,11 @@ if ($Remove) {
         'Match all'
         $end
     )
-    $next = ($block -join "`r`n") + "`r`n" + $rest
+    $next = $prefix + ($block -join "`r`n") + "`r`n" + $rest
+    }
 }
 
-$writePins = !$Remove -and (!(Test-Path -LiteralPath $pinFile) -or
+$writePins = !$Remove -and !$UseDedicatedSshKey -and (!(Test-Path -LiteralPath $pinFile) -or
     (Get-Content -LiteralPath $pinFile -Raw).Trim() -cne ($TrustedHostKeys -join "`r`n"))
 if ($next -ceq $old -and !$writePins) { return }
 if (!$PSCmdlet.ShouldProcess($config, 'Update only the managed PIV SSH block')) { return }

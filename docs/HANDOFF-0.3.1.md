@@ -170,6 +170,21 @@ with provider-owned Windows smart-card UI requires hardware validation:
 confirm that a previously cached PIN cannot start a new window without
 a fresh approval and that subsequent agent requests cannot display UI.
 
+### v0.3.4: dedicated pilot enrollment
+
+The SSH tab enrolls 9d using the pinned pilot client CA. The dedicated
+OpenBao role and ACL are under `ops/openbao/`; attach only to the approved
+OIDC identity. The client checks signing access before generating a key,
+checks the signed public key and exact email SAN, links the certificate to
+the matching Windows smart-card key, and offers an explicit update of the
+managed SSH host block with backup. There is no new general-purpose signing
+grant or change to the SSH issuer trust list.
+
+SSH prefers Windows smart-card credential UI, requires the selected cert and
+fresh PIN, and offers the old local field only with confirmation when Windows
+reports its prompt unavailable. Provider popup, enrollment and SSH sign-in
+remain hardware acceptance steps; synthetic tests do not exercise the UI API.
+
 ## Suggested pickup for the primary chat
 
 1. Review the three code commits (small; the bundle diff is a single line).

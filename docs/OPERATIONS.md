@@ -43,11 +43,20 @@ SSH client CA. Have the administrator issue the appropriate client
 certificate for the existing hardware key, or provision a dedicated SSH
 identity in 9d to leave the 9a web certificate in place.
 
-The current SSH unlock PIN dialog belongs to the OpenBao native helper.
-It explicitly verifies a fresh PIN on the card before opening the five-hour
-window, then hands the verified PIN to the matching Windows hardware provider.
-An operation that silently succeeds using a Windows PIN cache is not
-equivalent proof of fresh PIN entry.
+From v0.3.4, sign in with the approved pilot account and choose **SSH →
+9d · Dedicated SSH key → Enroll dedicated SSH key**. Keep 9a for web sign-in.
+If Windows linking needs to be retried, reinsert the card and use
+**Link certificate to Windows**. Then choose **Use 9d for configured SSH
+hosts** to back up and update the existing OpenBao-managed block; it preserves
+aliases and host pins. Renew from the same SSH tab to reuse a key already
+certified by the dedicated CA.
+
+SSH unlock requests the Windows smart-card credential dialog first. It checks
+the returned certificate against the selected Windows identity and still
+verifies a fresh PIN directly on the card. If Windows cannot offer the dialog,
+OpenBao asks before using its own PIN field. Cancel or selecting a different
+certificate will not authorize the approval window. Test both the Windows
+prompt and cached-PIN behavior on the hardware before rollout.
 
 If the card is lost, revoke the certificate through your issuer and remove its SSH public key from Kanidm separately. Check propagation on enrolled hosts and close existing sessions. Keep a spare enrolled card and an independent administrator access path. Back up deployment configuration, public roots, serials and verified installer hashes. Replace lost non-exportable keys by re-enrolling.
 

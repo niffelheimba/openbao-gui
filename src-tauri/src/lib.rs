@@ -446,6 +446,11 @@ async fn issue_certificate(
         .find(|profile| profile.id == profile_id)
         .cloned()
         .ok_or_else(|| AppError::Certificate("unknown certificate profile".into()))?;
+    if profile.ssh_piv.is_some() {
+        return Err(AppError::Certificate(
+            "Use the SSH tab to enroll this profile on a YubiKey.".into(),
+        ));
+    }
     let (token, identity) = with_active_session(&state, |session| {
         let identity = session
             .metadata
@@ -545,6 +550,7 @@ async fn issue_certificate(
                 expected_san: expected_san.as_deref(),
                 expected_purpose: &expected_purpose,
                 expected_eku_oids: &expected_ekus,
+                require_single_email_san: false,
             },
         )
     })
@@ -586,6 +592,13 @@ async fn issue_yubikey_certificate(
         .find(|profile| profile.id == request.profile_id)
         .cloned()
         .ok_or_else(|| AppError::Certificate("unknown certificate profile".into()))?;
+    if profile.ssh_piv.is_some()
+        && (request.slot != "9d" || request.pin_policy != "once" || request.algorithm != "rsa2048")
+    {
+        return Err(AppError::Certificate(
+            "Dedicated SSH enrollment requires slot 9d, PIN Once, and RSA-2048.".into(),
+        ));
+    }
     let (token, identity, alt_value) = with_active_session(&state, |session| {
         let identity = session
             .metadata
@@ -617,6 +630,19 @@ async fn issue_yubikey_certificate(
     })
     .await?;
 
+    let alt_value = if let Some(ssh) = &profile.ssh_piv {
+        if !state
+            .api
+            .can_sign_csr(&token, &profile.pki_mount, &profile.pki_role)
+            .await?
+        {
+            return Err(AppError::Certificate("This OpenBao session cannot enroll the dedicated SSH certificate. Sign in with the approved pilot account.".into()));
+        }
+        ssh.email.clone()
+    } else {
+        alt_value
+    };
+
     let yubikey_request = YubiKeyRequest {
         slot: request.slot,
         algorithm: request.algorithm,
@@ -627,24 +653,33 @@ async fn issue_yubikey_certificate(
         .try_lock()
         .map_err(|_| AppError::Certificate("A card operation is already in progress.".into()))?;
     let expected = request.expected_thumbprint;
+    let renewal_ca = if let Some(ssh) = profile.ssh_piv.as_ref().filter(|_| expected.is_some()) {
+        let ca = state
+            .api
+            .read_pem(&token, &format!("{}/ca/pem", profile.pki_mount))
+            .await?;
+        Some((ca, ssh.client_ca_sha256.clone()))
+    } else {
+        None
+    };
     let csr_profile = profile.clone();
     let csr_identity = identity.clone();
     let replace_existing = request.replace_existing;
-    let (csr_pem, directory, generated_new_key, yubikey_request, expected) =
-        tokio::task::spawn_blocking(move || {
-            certificates::check_slot(&yubikey_request.slot, expected.as_deref(), replace_existing)?;
-            certificates::generate_yubikey_csr(
-                &csr_profile,
-                &csr_identity,
-                &yubikey_request,
-                replace_existing,
-            )
-            .map(|(csr, directory, generated_new_key)| {
-                (csr, directory, generated_new_key, yubikey_request, expected)
-            })
-        })
-        .await
-        .map_err(|_| AppError::Internal)??;
+    let (csr_pem, directory, yubikey_request, expected) = tokio::task::spawn_blocking(move || {
+        certificates::check_slot(&yubikey_request.slot, expected.as_deref(), replace_existing)?;
+        if let Some((ca, pin)) = renewal_ca {
+            certificates::check_dedicated_ssh_issuer(&ca, &pin, true)?;
+        }
+        certificates::generate_yubikey_csr(
+            &csr_profile,
+            &csr_identity,
+            &yubikey_request,
+            replace_existing,
+        )
+        .map(|(csr, directory, _)| (csr, directory, yubikey_request, expected))
+    })
+    .await
+    .map_err(|_| AppError::Internal)??;
 
     let sign_request = PkiSignRequest {
         csr: &csr_pem,
@@ -655,7 +690,7 @@ async fn issue_yubikey_certificate(
             Some(&alt_value)
         },
         format: "pem",
-        exclude_cn_from_sans: alt_value.is_empty(),
+        exclude_cn_from_sans: profile.ssh_piv.is_some() || alt_value.is_empty(),
     };
     let signed = state
         .api
@@ -673,13 +708,17 @@ async fn issue_yubikey_certificate(
         chain.push(signed.issuing_ca);
     }
     chain.extend(state.config.roots.iter().map(|root| root.pem.clone()));
-    let trusted_root_fingerprints = state
-        .config
-        .roots
-        .iter()
-        .map(|root| root.sha256.clone())
-        .collect::<Vec<_>>();
+    let trusted_root_fingerprints = match &profile.ssh_piv {
+        Some(ssh) => vec![ssh.client_ca_sha256.clone()],
+        None => state
+            .config
+            .roots
+            .iter()
+            .map(|root| root.sha256.clone())
+            .collect(),
+    };
     let certificate = signed.certificate;
+    let link_windows = profile.ssh_piv.is_some();
     tokio::task::spawn_blocking(move || {
         certificates::check_slot(&yubikey_request.slot, expected.as_deref(), true)?;
         certificates::import_yubikey_certificate(
@@ -694,8 +733,9 @@ async fn issue_yubikey_certificate(
                 expected_san: expected_san.as_deref(),
                 expected_purpose: &expected_purpose,
                 expected_eku_oids: &expected_ekus,
+                require_single_email_san: link_windows,
             },
-            generated_new_key,
+            link_windows,
         )
     })
     .await
@@ -772,6 +812,51 @@ async fn delete_yubikey_private_key(slot: String) -> AppResult<()> {
             ));
         }
         certificates::native_piv(&["delete-key", &slot])
+    })
+    .await
+    .map_err(|_| AppError::Internal)?
+}
+
+#[tauri::command]
+async fn link_ssh_certificate_to_windows() -> AppResult<()> {
+    let guard = CARD_WRITE
+        .try_lock()
+        .map_err(|_| AppError::Certificate("A card operation is already in progress.".into()))?;
+    tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        certificates::native_piv(&["link-windows", "9d"])
+    })
+    .await
+    .map_err(|_| AppError::Internal)?
+}
+
+#[tauri::command]
+async fn use_dedicated_ssh_key(state: tauri::State<'_, AppState>) -> AppResult<()> {
+    let (profile, ssh) = state
+        .config
+        .profiles
+        .iter()
+        .find_map(|profile| profile.ssh_piv.as_ref().map(|ssh| (profile, ssh)))
+        .ok_or_else(|| {
+            AppError::Certificate("No dedicated SSH enrollment profile is configured.".into())
+        })?;
+    let token = with_active_session(&state, |session| {
+        Ok(SecretString::from(session.token.expose_secret().to_owned()))
+    })
+    .await?;
+    let ca = state
+        .api
+        .read_pem(&token, &format!("{}/ca/pem", profile.pki_mount))
+        .await?;
+    let fingerprint = ssh.client_ca_sha256.clone();
+    let guard = CARD_WRITE
+        .try_lock()
+        .map_err(|_| AppError::Certificate("A card operation is already in progress.".into()))?;
+    tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        certificates::check_dedicated_ssh_issuer(&ca, &fingerprint, false)?;
+        certificates::native_piv(&["link-windows", "9d"])?;
+        certificates::switch_ssh_configuration()
     })
     .await
     .map_err(|_| AppError::Internal)?
@@ -1002,6 +1087,8 @@ pub fn run() {
             ssh_certificate::ssh_unlocked,
             remove_yubikey_certificate,
             delete_yubikey_private_key,
+            link_ssh_certificate_to_windows,
+            use_dedicated_ssh_key,
             list_certificate_status,
             issue_yubikey_certificate,
             issue_certificate

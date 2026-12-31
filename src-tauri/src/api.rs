@@ -339,6 +339,32 @@ impl OpenBaoClient {
         Ok(body)
     }
 
+    pub async fn can_sign_csr(
+        &self,
+        token: &SecretString,
+        mount: &str,
+        role: &str,
+    ) -> AppResult<bool> {
+        let path = format!("{mount}/sign/{role}");
+        let response = self
+            .http
+            .post(self.url("sys/capabilities-self")?)
+            .headers(self.headers(Some(token))?)
+            .json(&json!({ "paths": [&path] }))
+            .send()
+            .await?;
+        let envelope: Envelope<Value> = decode(response).await?;
+        Ok(envelope
+            .data
+            .as_ref()
+            .and_then(|data| data.get(&path).or_else(|| data.get("capabilities")))
+            .and_then(Value::as_array)
+            .is_some_and(|caps| {
+                caps.iter()
+                    .any(|cap| matches!(cap.as_str(), Some("update" | "root")))
+            }))
+    }
+
     pub async fn sign_csr(
         &self,
         token: &SecretString,

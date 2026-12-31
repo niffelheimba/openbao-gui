@@ -86,6 +86,7 @@ internal static class Program
                         // Always send a VERIFY with user-entered bytes, even when
                         // the card would otherwise permit a cached PIN session.
                         var touchRequired = session.GetMetadata(slot).TouchPolicy != PivTouchPolicy.Never;
+                        session.Dispose();
                         SmartCardSigner hardwareSigner;
                         try { hardwareSigner = SmartCardSigner.Open(leaf); }
                         catch (Exception ex) when (ex is InvalidDataException or CryptographicException)
@@ -93,14 +94,22 @@ internal static class Program
                             return DeviceFailure(ex, 30);
                         }
                         using var sshKey = hardwareSigner;
-                        if (!Prompt(false, bytes => {
+                        bool VerifySshPin(byte[] bytes)
+                        {
+                            using var approval = new PivSession(device);
+                            if (approval.GetMetadata(slot).PublicKeyParameters is not { } selected ||
+                                !selected.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(leaf.PublicKey.ExportSubjectPublicKeyInfo()))
+                            {
+                                failure = 6;
+                                return false;
+                            }
                             var command = new VerifyPinCommand(bytes);
-                            var result = session.Connection.SendCommand(command);
+                            var result = approval.Connection.SendCommand(command);
                             if ((ushort)result.StatusWord == 0x9000)
                             {
                                 // Only pass an already accepted PIN to the matching hardware KSP.
                                 // The agent never keeps a PIN or supplies one to SSH clients.
-                                session.Dispose();
+                                approval.Dispose();
                                 sshKey.Authorize(bytes);
                                 return true;
                             }
@@ -108,7 +117,19 @@ internal static class Program
                                 0x6983 or 0x63c0 => 10, 0x63c1 => 19, 0x63c2 => 20, _ => 13
                             };
                             return false;
-                        }, true)) return failure == 0 ? 13 : failure;
+                        }
+                        switch (WindowsSmartCardPrompt.Read(slot, sshKey.CertificateThumbprint, VerifySshPin))
+                        {
+                            case WindowsSmartCardPrompt.Result.Cancelled: return 2;
+                            case WindowsSmartCardPrompt.Result.Rejected: return failure == 0 ? 13 : failure;
+                            case WindowsSmartCardPrompt.Result.WrongCertificate: return 43;
+                            case WindowsSmartCardPrompt.Result.Unavailable:
+                                if (MessageBox.Show("Windows could not offer the smart-card credential prompt. Use OpenBao's local PIN prompt for this approval?",
+                                    "OpenBao · SSH unlock", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                                    MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
+                                if (!Prompt(false, VerifySshPin, true)) return failure == 0 ? 13 : failure;
+                                break;
+                        }
                         var approved = Environment.TickCount64;
                         var result = SshEnrollment.Request(leaf, evidence, args[2], args[3], true, touchRequired);
                         if (result != 0) return result;
@@ -170,8 +191,22 @@ internal static class Program
                         session.ImportCertificate(slot, cert, false);
                         using var installed = session.GetCertificate(slot);
                         if (!installed.RawData.AsSpan().SequenceEqual(cert.RawData)) return 7;
+                        if (args.Length == 4 && args[3] == "link-windows")
+                        {
+                            session.Dispose();
+                            return LinkWindowsIdentity(cert);
+                        }
                     }
                     break;
+                case "link-windows":
+                    if (slot != 0x9d || args.Length != 2) return 1;
+                    using (var leaf = session.GetCertificate(slot))
+                    {
+                        if (!leaf.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(
+                            session.GetMetadata(slot).PublicKeyParameters!.ExportSubjectPublicKeyInfo())) return 6;
+                        session.Dispose();
+                        return LinkWindowsIdentity(leaf);
+                    }
                 case "delete":
                     using (var current = session.GetCertificate(slot))
                     {
@@ -195,6 +230,15 @@ internal static class Program
         }
 
         catch (Exception ex) { return DeviceFailure(ex); }
+    }
+
+    static int LinkWindowsIdentity(X509Certificate2 certificate)
+    {
+        try { WindowsCardIdentity.Link(certificate); return 0; }
+        catch (Exception ex) when (ex is InvalidDataException or CryptographicException or System.ComponentModel.Win32Exception)
+        {
+            return DeviceFailure(ex, 42);
+        }
     }
 
     static int DeletePrivateKey(PivSession session, IYubiKeyDevice device, byte slot)

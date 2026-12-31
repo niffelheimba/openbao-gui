@@ -1,0 +1,23 @@
+{
+  "issuer_ref": "default",
+  "key_type": "rsa",
+  "key_bits": 2048,
+  "key_usage": ["DigitalSignature"],
+  "ext_key_usage": ["ClientAuth"],
+  "client_flag": true,
+  "server_flag": false,
+  "code_signing_flag": false,
+  "email_protection_flag": false,
+  "allow_any_name": false,
+  "allowed_domains": ["idm.northlake.dev", "northlake.dev"],
+  "allow_bare_domains": true,
+  "allow_subdomains": false,
+  "allow_glob_domains": false,
+  "allow_localhost": false,
+  "allow_ip_sans": false,
+  "allow_wildcard_certificates": false,
+  "use_csr_common_name": false,
+  "use_csr_sans": false,
+  "ttl": "720h",
+  "max_ttl": "720h"
+}
