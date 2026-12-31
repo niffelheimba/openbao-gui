@@ -155,6 +155,21 @@ The offline Windows hook checks cover default prompting, both slots, manual
 mode, failure, and unrelated hosts. Real PIN/SSH and spare-card deletion
 acceptance remain separate hardware checks.
 
+### Post-release SSH issuer and PIN follow-up
+
+The live issuer's TLS request advertised only the dedicated Northlake PIV
+Pilot Client CA. The current 9a certificate chains to Northlake Identity
+Issuing CA 01 instead. An archived pilot certificate was issued by the
+correct CA, but its public key does not match the current 9a key. The
+Windows association repair was valid; it could not make an ineligible
+certificate acceptable to the issuer. Preserve the dedicated trust policy
+and provision the correct client certificate for the selected slot.
+
+The masked SSH PIN dialog is WinForms owned by the helper. Replacing it
+with provider-owned Windows smart-card UI requires hardware validation:
+confirm that a previously cached PIN cannot start a new window without
+a fresh approval and that subsequent agent requests cannot display UI.
+
 ## Suggested pickup for the primary chat
 
 1. Review the three code commits (small; the bundle diff is a single line).

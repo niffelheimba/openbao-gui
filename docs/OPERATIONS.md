@@ -34,6 +34,21 @@ in `certmgr.msc`. A manually imported public certificate alone does not create
 the association. Do not regenerate the slot key just to repair the Windows
 association.
 
+If the connection fails after PIN entry, distinguish reachability from mutual
+TLS. The issuer can close a reachable connection before returning an HTTP
+response when it does not trust the slot's client certificate. Compare that
+certificate's issuer with the client CA requested in the TLS handshake. A
+normal browser mTLS certificate is not necessarily issued by the dedicated
+SSH client CA. Have the administrator issue the appropriate client
+certificate for the existing hardware key, or provision a dedicated SSH
+identity in 9d to leave the 9a web certificate in place.
+
+The current SSH unlock PIN dialog belongs to the OpenBao native helper.
+It explicitly verifies a fresh PIN on the card before opening the five-hour
+window, then hands the verified PIN to the matching Windows hardware provider.
+An operation that silently succeeds using a Windows PIN cache is not
+equivalent proof of fresh PIN entry.
+
 If the card is lost, revoke the certificate through your issuer and remove its SSH public key from Kanidm separately. Check propagation on enrolled hosts and close existing sessions. Keep a spare enrolled card and an independent administrator access path. Back up deployment configuration, public roots, serials and verified installer hashes. Replace lost non-exportable keys by re-enrolling.
 
 ## Windows release candidate
