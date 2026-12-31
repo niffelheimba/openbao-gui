@@ -9,11 +9,12 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
+use crypto_bigint::{ByteOrder, Encoding};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
-use rand::rngs::OsRng;
+use rand::rngs::SysRng;
 use rsa::pkcs1::EncodeRsaPrivateKey;
 use rsa::traits::PublicKeyParts;
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -83,14 +84,14 @@ async fn main() {
         .trim_end_matches('/')
         .to_owned();
 
-    let private_key = RsaPrivateKey::new(&mut OsRng, 2048).expect("generate test RSA key");
+    let private_key = PrivateKey::new(&mut SysRng, 2048).expect("generate test RSA key");
     let public_key = private_key.to_public_key();
     let private_der = private_key.to_pkcs1_der().expect("encode test RSA key");
     let state = AppState {
         issuer,
         encoding_key: Arc::new(EncodingKey::from_rsa_der(private_der.as_bytes())),
-        modulus: URL_SAFE_NO_PAD.encode(public_key.n().to_bytes_be()),
-        exponent: URL_SAFE_NO_PAD.encode(public_key.e().to_bytes_be()),
+        modulus: URL_SAFE_NO_PAD.encode(public_key.n().to_bytes(ByteOrder::BigEndian)),
+        exponent: URL_SAFE_NO_PAD.encode(public_key.e().to_bytes(ByteOrder::BigEndian)),
         codes: Arc::new(Mutex::new(HashMap::new())),
     };
     let app = Router::new()
