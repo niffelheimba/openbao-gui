@@ -129,8 +129,10 @@ internal static class Program
                     }
                     else
                     {
-                        AuthorizeWrite(session);
+                        // Confirm intent before any credential prompt, so a
+                        // declined generation never consumes a card attempt.
                         if (MessageBox.Show($"Generate a new {args[3]} key for {args[6]} in slot {args[1]}? PIN: {args[4]}. Touch: {args[5]}.", "OpenBao · Generate PIV key", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
+                        AuthorizeWrite(session);
                         if ((ushort)session.Connection.SendCommand(new GetMetadataCommand(slot)).StatusWord != 0x6a88) return 6;
                         try {
                         key = session.GenerateKeyPair(slot, args[3] switch
@@ -198,7 +200,16 @@ internal static class Program
             return;
         }
         if (mode != PivPinOnlyMode.None) throw new NotSupportedException();
-        session.AuthenticateManagementKey(true);
+        // An untouched card still carries the factory-default management key.
+        // Try it directly first, like ykman and the pre-0.3.0 desktop, so a
+        // default card never prompts for hex. Only a manually changed key
+        // falls back to the KeyCollector dialog.
+        if (!session.TryAuthenticateManagementKey(
+                Convert.FromHexString("010203040506070801020304050607080102030405060708"),
+                true))
+        {
+            session.AuthenticateManagementKey(true);
+        }
     }
 
     static bool Collect(KeyEntryData data)
