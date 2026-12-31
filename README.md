@@ -122,7 +122,10 @@ the process until it exits. Never share credentials in chat.
 
 Connect only one card, with PIV metadata support (firmware 5.3+). Check slot,
 subject and policies before approving. Protected management keys use the PIN.
-A manually configured management key requires hex input. Use Cancel when
+Since 0.3.1 a card still on the factory-default management key is authenticated
+automatically and never prompts. Only a manually changed, unprotected management
+key requires hex input in the native dialog; that one failed automatic attempt
+consumes one management-key retry before the dialog appears. Use Cancel when
 uncertain. If signing or import fails after generation, keep the card, refresh,
 and verify the slot before requesting again with the existing key. Never reset
 PIV to recover a single request. A failed import after issuance can leave a

@@ -14148,7 +14148,7 @@ function xg() {
     wl,
     {
       title: "YubiKey PIV enrollment",
-      detail: "Create a key on the card or reuse an existing key. If the card flashes, touch it. Enrollment can also require the management key."
+      detail: "Create a key on the card or reuse an existing key. If the card flashes, touch it. Slot writes use the card management key: factory-default and PIN-protected cards need no extra entry; only a custom key asks for hex in the native dialog."
     },
     Te[2] && /* @__PURE__ */ h.createElement("p", { role: "alert" }, Te[2]),
     /* @__PURE__ */ h.createElement("div", { className: "grid grid-cols-2 gap-3" }, /* @__PURE__ */ h.createElement(

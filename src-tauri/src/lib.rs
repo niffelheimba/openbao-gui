@@ -8,7 +8,7 @@ mod ssh_certificate;
 #[cfg(windows)]
 mod ssh_probe;
 #[cfg(windows)]
-pub use ssh_certificate::{ensure_ssh,connect};
+pub use ssh_certificate::{connect, ensure_ssh};
 mod state;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
