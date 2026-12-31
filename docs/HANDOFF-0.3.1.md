@@ -133,6 +133,13 @@ and Rust workspace tests passed. No card was modified. Use the spare-card
 acceptance steps in `docs/OPERATIONS.md` before including this work in a new
 release. The v0.3.2 tag still identifies the previously published build.
 
+The next follow-up distinguishes an inserted YubiKey from an empty slot in
+enrollment, Inventory, and SSH. During v0.3.2 testing, slot 9a had a valid
+client-auth certificate matching its hardware attestation, but Windows Personal
+had no matching certificate. The native helper now reports its Windows
+smart-card signer failure before requesting a PIN. See `docs/OPERATIONS.md`
+for Windows certificate propagation checks.
+
 ## Suggested pickup for the primary chat
 
 1. Review the three code commits (small; the bundle diff is a single line).

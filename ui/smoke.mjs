@@ -76,6 +76,7 @@ const replies = {
       sshPublicKey: "ecdsa-sha2-nistp256 AQID",
     },
     { slot: "9c", label: "Signature", hasPrivateKey: true, certificate: null },
+    { slot: "9d", label: "Key management", hasPrivateKey: false, certificate: null },
   ],
   list_certificate_status: [{ profileId: "test", certificates: [cert] }],
 };
@@ -154,6 +155,8 @@ for (const [title, expected] of [
   if (title === "Inventory") {
     assert.ok(document.querySelector('[aria-label="Delete private key in slot 9a"]'));
     assert.ok(document.querySelector('[aria-label="Delete private key in slot 9c"]'));
+    assert.match(document.body.textContent, /YubiKey connected/);
+    assert.equal(document.querySelector('[aria-label="Delete private key in slot 9d"]'), null);
     const list = document.querySelector(".cert-list");
     assert.equal(list.querySelectorAll("article").length, 3);
     assert.match(list.textContent, /Card leaf/);
@@ -169,6 +172,15 @@ for (const [title, expected] of [
     others.querySelector("summary").click();
   }
   if (title === "SSH") {
+    const selectSshSlot = (slot) => [...document.querySelectorAll("button")]
+      .find((button) => button.textContent.startsWith(slot + " ·"))
+      .click();
+    selectSshSlot("9d");
+    await pause();
+    assert.match(document.body.textContent, /YubiKey connected\. Slot 9d is empty/);
+    assert.doesNotMatch(document.body.textContent, /Unlock SSH for 5 hours/);
+    selectSshSlot("9a");
+    await pause();
     const digest = await crypto.subtle.digest(
       "SHA-256",
       Uint8Array.from([1, 2, 3]),
@@ -248,7 +260,7 @@ for (const [title, expected] of [
       document.querySelector("input[name=address]").matches(":disabled"),
     );
 }
-assert.deepEqual(calls.sort(), Object.keys(replies).sort());
+assert.deepEqual(calls.sort(), [...Object.keys(replies), "ssh_unlocked"].sort());
 console.log("Five desktop views rendered against synthetic Tauri data");
 dom.window.close();
 process.exit(0);

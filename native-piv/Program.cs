@@ -14,7 +14,7 @@ internal static class Program
     private static bool opened;
     private static bool connected;
 
-    static int DeviceFailure(Exception ex)
+    static int DeviceFailure(Exception ex, int fallback = 3)
     {
         if (failure != 0) return failure;
         // PC/SC errors are sometimes wrapped in a transport exception.
@@ -36,7 +36,7 @@ internal static class Program
         if (ex is OperationCanceledException) return 2;
         if (ex is NotSupportedException) return 14;
 
-        return connected && !opened ? 17 : 3;
+        return connected && !opened ? 17 : fallback;
     }
 
     [STAThread]
@@ -86,7 +86,13 @@ internal static class Program
                         // Always send a VERIFY with user-entered bytes, even when
                         // the card would otherwise permit a cached PIN session.
                         var touchRequired = session.GetMetadata(slot).TouchPolicy != PivTouchPolicy.Never;
-                        using var sshKey = SmartCardSigner.Open(leaf);
+                        SmartCardSigner hardwareSigner;
+                        try { hardwareSigner = SmartCardSigner.Open(leaf); }
+                        catch (Exception ex) when (ex is InvalidDataException or CryptographicException)
+                        {
+                            return DeviceFailure(ex, 30);
+                        }
+                        using var sshKey = hardwareSigner;
                         if (!Prompt(false, bytes => {
                             var command = new VerifyPinCommand(bytes);
                             var result = session.Connection.SendCommand(command);

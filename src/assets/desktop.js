@@ -6,9 +6,9 @@ var Gd;
 function Kh() {
   if (Gd) return ne;
   Gd = 1;
-  var f = /* @__PURE__ */ Symbol.for("react.transitional.element"), h = /* @__PURE__ */ Symbol.for("react.portal"), y = /* @__PURE__ */ Symbol.for("react.fragment"), o = /* @__PURE__ */ Symbol.for("react.strict_mode"), A = /* @__PURE__ */ Symbol.for("react.profiler"), C = /* @__PURE__ */ Symbol.for("react.consumer"), H = /* @__PURE__ */ Symbol.for("react.context"), q = /* @__PURE__ */ Symbol.for("react.forward_ref"), O = /* @__PURE__ */ Symbol.for("react.suspense"), p = /* @__PURE__ */ Symbol.for("react.memo"), j = /* @__PURE__ */ Symbol.for("react.lazy"), B = /* @__PURE__ */ Symbol.for("react.activity"), J = Symbol.iterator;
+  var f = /* @__PURE__ */ Symbol.for("react.transitional.element"), h = /* @__PURE__ */ Symbol.for("react.portal"), y = /* @__PURE__ */ Symbol.for("react.fragment"), o = /* @__PURE__ */ Symbol.for("react.strict_mode"), A = /* @__PURE__ */ Symbol.for("react.profiler"), C = /* @__PURE__ */ Symbol.for("react.consumer"), H = /* @__PURE__ */ Symbol.for("react.context"), q = /* @__PURE__ */ Symbol.for("react.forward_ref"), O = /* @__PURE__ */ Symbol.for("react.suspense"), p = /* @__PURE__ */ Symbol.for("react.memo"), j = /* @__PURE__ */ Symbol.for("react.lazy"), B = /* @__PURE__ */ Symbol.for("react.activity"), K = Symbol.iterator;
   function ae(r) {
-    return r === null || typeof r != "object" ? null : (r = J && r[J] || r["@@iterator"], typeof r == "function" ? r : null);
+    return r === null || typeof r != "object" ? null : (r = K && r[K] || r["@@iterator"], typeof r == "function" ? r : null);
   }
   var ge = {
     isMounted: function() {
@@ -44,7 +44,7 @@ function Kh() {
   var W = Array.isArray;
   function F() {
   }
-  var K = { H: null, A: null, T: null, S: null }, G = Object.prototype.hasOwnProperty;
+  var J = { H: null, A: null, T: null, S: null }, G = Object.prototype.hasOwnProperty;
   function be(r, M, R) {
     var w = R.ref;
     return {
@@ -233,10 +233,10 @@ function Kh() {
       return r;
     }
   };
-  return ne.Activity = B, ne.Children = pe, ne.Component = ce, ne.Fragment = y, ne.Profiler = A, ne.PureComponent = Y, ne.StrictMode = o, ne.Suspense = O, ne.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE = K, ne.__COMPILER_RUNTIME = {
+  return ne.Activity = B, ne.Children = pe, ne.Component = ce, ne.Fragment = y, ne.Profiler = A, ne.PureComponent = Y, ne.StrictMode = o, ne.Suspense = O, ne.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE = J, ne.__COMPILER_RUNTIME = {
     __proto__: null,
     c: function(r) {
-      return K.H.useMemoCache(r);
+      return J.H.useMemoCache(r);
     }
   }, ne.cache = function(r) {
     return function() {
@@ -306,59 +306,59 @@ function Kh() {
       compare: M === void 0 ? null : M
     };
   }, ne.startTransition = function(r) {
-    var M = K.T, R = {};
-    K.T = R;
+    var M = J.T, R = {};
+    J.T = R;
     try {
-      var w = r(), I = K.S;
+      var w = r(), I = J.S;
       I !== null && I(R, w), typeof w == "object" && w !== null && typeof w.then == "function" && w.then(F, he);
     } catch (ue) {
       he(ue);
     } finally {
-      M !== null && R.types !== null && (M.types = R.types), K.T = M;
+      M !== null && R.types !== null && (M.types = R.types), J.T = M;
     }
   }, ne.unstable_useCacheRefresh = function() {
-    return K.H.useCacheRefresh();
+    return J.H.useCacheRefresh();
   }, ne.use = function(r) {
-    return K.H.use(r);
+    return J.H.use(r);
   }, ne.useActionState = function(r, M, R) {
-    return K.H.useActionState(r, M, R);
+    return J.H.useActionState(r, M, R);
   }, ne.useCallback = function(r, M) {
-    return K.H.useCallback(r, M);
+    return J.H.useCallback(r, M);
   }, ne.useContext = function(r) {
-    return K.H.useContext(r);
+    return J.H.useContext(r);
   }, ne.useDebugValue = function() {
   }, ne.useDeferredValue = function(r, M) {
-    return K.H.useDeferredValue(r, M);
+    return J.H.useDeferredValue(r, M);
   }, ne.useEffect = function(r, M) {
-    return K.H.useEffect(r, M);
+    return J.H.useEffect(r, M);
   }, ne.useEffectEvent = function(r) {
-    return K.H.useEffectEvent(r);
+    return J.H.useEffectEvent(r);
   }, ne.useId = function() {
-    return K.H.useId();
+    return J.H.useId();
   }, ne.useImperativeHandle = function(r, M, R) {
-    return K.H.useImperativeHandle(r, M, R);
+    return J.H.useImperativeHandle(r, M, R);
   }, ne.useInsertionEffect = function(r, M) {
-    return K.H.useInsertionEffect(r, M);
+    return J.H.useInsertionEffect(r, M);
   }, ne.useLayoutEffect = function(r, M) {
-    return K.H.useLayoutEffect(r, M);
+    return J.H.useLayoutEffect(r, M);
   }, ne.useMemo = function(r, M) {
-    return K.H.useMemo(r, M);
+    return J.H.useMemo(r, M);
   }, ne.useOptimistic = function(r, M) {
-    return K.H.useOptimistic(r, M);
+    return J.H.useOptimistic(r, M);
   }, ne.useReducer = function(r, M, R) {
-    return K.H.useReducer(r, M, R);
+    return J.H.useReducer(r, M, R);
   }, ne.useRef = function(r) {
-    return K.H.useRef(r);
+    return J.H.useRef(r);
   }, ne.useState = function(r) {
-    return K.H.useState(r);
+    return J.H.useState(r);
   }, ne.useSyncExternalStore = function(r, M, R) {
-    return K.H.useSyncExternalStore(
+    return J.H.useSyncExternalStore(
       r,
       M,
       R
     );
   }, ne.useTransition = function() {
-    return K.H.useTransition();
+    return J.H.useTransition();
   }, ne.version = "19.2.3", ne;
 }
 var Xd;
@@ -415,7 +415,7 @@ function Jh() {
         return H.now() - q;
       };
     }
-    var O = [], p = [], j = 1, B = null, J = 3, ae = !1, ge = !1, oe = !1, le = !1, ce = typeof setTimeout == "function" ? setTimeout : null, ze = typeof clearTimeout == "function" ? clearTimeout : null, Y = typeof setImmediate < "u" ? setImmediate : null;
+    var O = [], p = [], j = 1, B = null, K = 3, ae = !1, ge = !1, oe = !1, le = !1, ce = typeof setTimeout == "function" ? setTimeout : null, ze = typeof clearTimeout == "function" ? clearTimeout : null, Y = typeof setImmediate < "u" ? setImmediate : null;
     function Q(z) {
       for (var U = y(p); U !== null; ) {
         if (U.callback === null) o(p);
@@ -434,7 +434,7 @@ function Jh() {
           U !== null && Te(W, U.startTime - z);
         }
     }
-    var F = !1, K = -1, G = 5, be = -1;
+    var F = !1, J = -1, G = 5, be = -1;
     function De() {
       return le ? !0 : !(f.unstable_now() - be < G);
     }
@@ -445,14 +445,14 @@ function Jh() {
         var U = !0;
         try {
           e: {
-            ge = !1, oe && (oe = !1, ze(K), K = -1), ae = !0;
-            var D = J;
+            ge = !1, oe && (oe = !1, ze(J), J = -1), ae = !0;
+            var D = K;
             try {
               t: {
                 for (Q(z), B = y(O); B !== null && !(B.expirationTime > z && De()); ) {
                   var he = B.callback;
                   if (typeof he == "function") {
-                    B.callback = null, J = B.priorityLevel;
+                    B.callback = null, K = B.priorityLevel;
                     var pe = he(
                       B.expirationTime <= z
                     );
@@ -475,7 +475,7 @@ function Jh() {
               }
               break e;
             } finally {
-              B = null, J = D, ae = !1;
+              B = null, K = D, ae = !1;
             }
             U = void 0;
           }
@@ -499,7 +499,7 @@ function Jh() {
         ce(We, 0);
       };
     function Te(z, U) {
-      K = ce(function() {
+      J = ce(function() {
         z(f.unstable_now());
       }, U);
     }
@@ -510,23 +510,23 @@ function Jh() {
         "forceFrameRate takes a positive int between 0 and 125, forcing frame rates higher than 125 fps is not supported"
       ) : G = 0 < z ? Math.floor(1e3 / z) : 5;
     }, f.unstable_getCurrentPriorityLevel = function() {
-      return J;
+      return K;
     }, f.unstable_next = function(z) {
-      switch (J) {
+      switch (K) {
         case 1:
         case 2:
         case 3:
           var U = 3;
           break;
         default:
-          U = J;
+          U = K;
       }
-      var D = J;
-      J = U;
+      var D = K;
+      K = U;
       try {
         return z();
       } finally {
-        J = D;
+        K = D;
       }
     }, f.unstable_requestPaint = function() {
       le = !0;
@@ -541,12 +541,12 @@ function Jh() {
         default:
           z = 3;
       }
-      var D = J;
-      J = z;
+      var D = K;
+      K = z;
       try {
         return U();
       } finally {
-        J = D;
+        K = D;
       }
     }, f.unstable_scheduleCallback = function(z, U, D) {
       var he = f.unstable_now();
@@ -573,16 +573,16 @@ function Jh() {
         startTime: D,
         expirationTime: pe,
         sortIndex: -1
-      }, D > he ? (z.sortIndex = D, h(p, z), y(O) === null && z === y(p) && (oe ? (ze(K), K = -1) : oe = !0, Te(W, D - he))) : (z.sortIndex = pe, h(O, z), ge || ae || (ge = !0, F || (F = !0, we()))), z;
+      }, D > he ? (z.sortIndex = D, h(p, z), y(O) === null && z === y(p) && (oe ? (ze(J), J = -1) : oe = !0, Te(W, D - he))) : (z.sortIndex = pe, h(O, z), ge || ae || (ge = !0, F || (F = !0, we()))), z;
     }, f.unstable_shouldYield = De, f.unstable_wrapCallback = function(z) {
-      var U = J;
+      var U = K;
       return function() {
-        var D = J;
-        J = U;
+        var D = K;
+        K = U;
         try {
           return z.apply(this, arguments);
         } finally {
-          J = D;
+          K = D;
         }
       };
     };
@@ -660,18 +660,18 @@ function $h() {
     typeof O == "string" && o.d.D(O);
   }, it.preinit = function(O, p) {
     if (typeof O == "string" && p && typeof p.as == "string") {
-      var j = p.as, B = q(j, p.crossOrigin), J = typeof p.integrity == "string" ? p.integrity : void 0, ae = typeof p.fetchPriority == "string" ? p.fetchPriority : void 0;
+      var j = p.as, B = q(j, p.crossOrigin), K = typeof p.integrity == "string" ? p.integrity : void 0, ae = typeof p.fetchPriority == "string" ? p.fetchPriority : void 0;
       j === "style" ? o.d.S(
         O,
         typeof p.precedence == "string" ? p.precedence : void 0,
         {
           crossOrigin: B,
-          integrity: J,
+          integrity: K,
           fetchPriority: ae
         }
       ) : j === "script" && o.d.X(O, {
         crossOrigin: B,
-        integrity: J,
+        integrity: K,
         fetchPriority: ae,
         nonce: typeof p.nonce == "string" ? p.nonce : void 0
       });
@@ -853,7 +853,7 @@ function Ih() {
     }
     return null;
   }
-  var B = Object.assign, J = /* @__PURE__ */ Symbol.for("react.element"), ae = /* @__PURE__ */ Symbol.for("react.transitional.element"), ge = /* @__PURE__ */ Symbol.for("react.portal"), oe = /* @__PURE__ */ Symbol.for("react.fragment"), le = /* @__PURE__ */ Symbol.for("react.strict_mode"), ce = /* @__PURE__ */ Symbol.for("react.profiler"), ze = /* @__PURE__ */ Symbol.for("react.consumer"), Y = /* @__PURE__ */ Symbol.for("react.context"), Q = /* @__PURE__ */ Symbol.for("react.forward_ref"), W = /* @__PURE__ */ Symbol.for("react.suspense"), F = /* @__PURE__ */ Symbol.for("react.suspense_list"), K = /* @__PURE__ */ Symbol.for("react.memo"), G = /* @__PURE__ */ Symbol.for("react.lazy"), be = /* @__PURE__ */ Symbol.for("react.activity"), De = /* @__PURE__ */ Symbol.for("react.memo_cache_sentinel"), We = Symbol.iterator;
+  var B = Object.assign, K = /* @__PURE__ */ Symbol.for("react.element"), ae = /* @__PURE__ */ Symbol.for("react.transitional.element"), ge = /* @__PURE__ */ Symbol.for("react.portal"), oe = /* @__PURE__ */ Symbol.for("react.fragment"), le = /* @__PURE__ */ Symbol.for("react.strict_mode"), ce = /* @__PURE__ */ Symbol.for("react.profiler"), ze = /* @__PURE__ */ Symbol.for("react.consumer"), Y = /* @__PURE__ */ Symbol.for("react.context"), Q = /* @__PURE__ */ Symbol.for("react.forward_ref"), W = /* @__PURE__ */ Symbol.for("react.suspense"), F = /* @__PURE__ */ Symbol.for("react.suspense_list"), J = /* @__PURE__ */ Symbol.for("react.memo"), G = /* @__PURE__ */ Symbol.for("react.lazy"), be = /* @__PURE__ */ Symbol.for("react.activity"), De = /* @__PURE__ */ Symbol.for("react.memo_cache_sentinel"), We = Symbol.iterator;
   function we(e) {
     return e === null || typeof e != "object" ? null : (e = We && e[We] || e["@@iterator"], typeof e == "function" ? e : null);
   }
@@ -888,7 +888,7 @@ function Ih() {
         case Q:
           var t = e.render;
           return e = e.displayName, e || (e = t.displayName || t.name || "", e = e !== "" ? "ForwardRef(" + e + ")" : "ForwardRef"), e;
-        case K:
+        case J:
           return t = e.displayName || null, t !== null ? t : ut(e.type) || "Memo";
         case G:
           t = e._payload, e = e._init;
@@ -2357,7 +2357,7 @@ Error generating stack: ` + a.message + `
               case Q:
                 i = 11;
                 break e;
-              case K:
+              case J:
                 i = 14;
                 break e;
               case G:
@@ -2805,7 +2805,7 @@ Error generating stack: ` + a.message + `
     t = t.props.ref, e.ref = t !== void 0 ? t : null;
   }
   function bu(e, t) {
-    throw t.$$typeof === J ? Error(o(525)) : (e = Object.prototype.toString.call(t), Error(
+    throw t.$$typeof === K ? Error(o(525)) : (e = Object.prototype.toString.call(t), Error(
       o(
         31,
         e === "[object Object]" ? "object with keys {" + Object.keys(t).join(", ") + "}" : e
@@ -5192,7 +5192,7 @@ Error generating stack: ` + a.message + `
                   l
                 );
                 break e;
-              } else if (n === K) {
+              } else if (n === J) {
                 t.tag = 14, t = Ps(
                   null,
                   t,
@@ -10636,13 +10636,13 @@ const Wd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, $d = rm, g
   const { variants: A, defaultVariants: C } = h, H = Object.keys(A).map((p) => {
     const j = y?.[p], B = C?.[p];
     if (j === null) return null;
-    const J = Wd(j) || Wd(B);
-    return A[p][J];
+    const K = Wd(j) || Wd(B);
+    return A[p][K];
   }), q = y && Object.entries(y).reduce((p, j) => {
-    let [B, J] = j;
-    return J === void 0 || (p[B] = J), p;
+    let [B, K] = j;
+    return K === void 0 || (p[B] = K), p;
   }, {}), O = h == null || (o = h.compoundVariants) === null || o === void 0 ? void 0 : o.reduce((p, j) => {
-    let { class: B, className: J, ...ae } = j;
+    let { class: B, className: K, ...ae } = j;
     return Object.entries(ae).every((ge) => {
       let [oe, le] = ge;
       return Array.isArray(le) ? le.includes({
@@ -10655,7 +10655,7 @@ const Wd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, $d = rm, g
     }) ? [
       ...p,
       B,
-      J
+      K
     ] : p;
   }, []);
   return $d(f, H, O, y?.class, y?.className);
@@ -10820,16 +10820,16 @@ const Wd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, $d = rm, g
       le === "[" ? H++ : le === "]" ? H-- : le === "(" ? q++ : le === ")" && q--;
     }
     const B = C.length === 0 ? A : A.slice(O);
-    let J = B, ae = !1;
-    B.endsWith(wf) ? (J = B.slice(0, -1), ae = !0) : (
+    let K = B, ae = !1;
+    B.endsWith(wf) ? (K = B.slice(0, -1), ae = !0) : (
       /**
        * In Tailwind CSS v3 the important modifier was at the start of the base class name. This is still supported for legacy reasons.
        * @see https://github.com/dcastil/tailwind-merge/issues/513#issuecomment-2614029864
        */
-      B.startsWith(wf) && (J = B.slice(1), ae = !0)
+      B.startsWith(wf) && (K = B.slice(1), ae = !0)
     );
     const ge = p && p > O ? p - O : void 0;
-    return Pd(C, ae, J, ge);
+    return Pd(C, ae, K, ge);
   };
   if (h) {
     const A = h + Id, C = o;
@@ -10872,7 +10872,7 @@ const Wd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, $d = rm, g
   for (let p = q.length - 1; p >= 0; p -= 1) {
     const j = q[p], {
       isExternal: B,
-      modifiers: J,
+      modifiers: K,
       hasImportantModifier: ae,
       baseClassName: ge,
       maybePostfixModifierPosition: oe
@@ -10893,14 +10893,14 @@ const Wd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, $d = rm, g
       }
       le = !1;
     }
-    const ze = J.length === 0 ? "" : J.length === 1 ? J[0] : C(J).join(":"), Y = ae ? ze + wf : ze, Q = Y + ce;
+    const ze = K.length === 0 ? "" : K.length === 1 ? K[0] : C(K).join(":"), Y = ae ? ze + wf : ze, Q = Y + ce;
     if (H.indexOf(Q) > -1)
       continue;
     H.push(Q);
     const W = A(ce, le);
     for (let F = 0; F < W.length; ++F) {
-      const K = W[F];
-      H.push(Y + K);
+      const J = W[F];
+      H.push(Y + J);
     }
     O = j + (O.length > 0 ? " " + O : O);
   }
@@ -10945,7 +10945,7 @@ const Wd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, $d = rm, g
   const o = gm.exec(f);
   return o ? o[1] ? h(o[1]) : y : !1;
 }, bm = (f) => f === "position" || f === "percentage", Sm = (f) => f === "image" || f === "url", Em = (f) => f === "length" || f === "size" || f === "bg-size", zm = (f) => f === "length", lg = (f) => f === "number", ag = (f) => f === "family-name", Tm = (f) => f === "shadow", ng = () => {
-  const f = Ke("color"), h = Ke("font"), y = Ke("text"), o = Ke("font-weight"), A = Ke("tracking"), C = Ke("leading"), H = Ke("breakpoint"), q = Ke("container"), O = Ke("spacing"), p = Ke("radius"), j = Ke("shadow"), B = Ke("inset-shadow"), J = Ke("text-shadow"), ae = Ke("drop-shadow"), ge = Ke("blur"), oe = Ke("perspective"), le = Ke("aspect"), ce = Ke("ease"), ze = Ke("animate"), Y = () => ["auto", "avoid", "all", "avoid-page", "page", "left", "right", "column"], Q = () => [
+  const f = Ke("color"), h = Ke("font"), y = Ke("text"), o = Ke("font-weight"), A = Ke("tracking"), C = Ke("leading"), H = Ke("breakpoint"), q = Ke("container"), O = Ke("spacing"), p = Ke("radius"), j = Ke("shadow"), B = Ke("inset-shadow"), K = Ke("text-shadow"), ae = Ke("drop-shadow"), ge = Ke("blur"), oe = Ke("perspective"), le = Ke("aspect"), ce = Ke("ease"), ze = Ke("animate"), Y = () => ["auto", "avoid", "all", "avoid-page", "page", "left", "right", "column"], Q = () => [
     "center",
     "top",
     "bottom",
@@ -10963,7 +10963,7 @@ const Wd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, $d = rm, g
     "bottom-left",
     // Deprecated since Tailwind CSS v4.1.0, see https://github.com/tailwindlabs/tailwindcss/pull/17378
     "left-bottom"
-  ], W = () => [...Q(), V, k], F = () => ["auto", "hidden", "clip", "visible", "scroll"], K = () => ["auto", "contain", "none"], G = () => [V, k, O], be = () => [Va, "full", "auto", ...G()], De = () => [ql, "none", "subgrid", V, k], We = () => ["auto", {
+  ], W = () => [...Q(), V, k], F = () => ["auto", "hidden", "clip", "visible", "scroll"], J = () => ["auto", "contain", "none"], G = () => [V, k, O], be = () => [Va, "full", "auto", ...G()], De = () => [ql, "none", "subgrid", V, k], We = () => ["auto", {
     span: ["full", ql, V, k]
   }, ql, V, k], we = () => [ql, "auto", V, k], ct = () => ["auto", "min", "max", "fr", V, k], ut = () => ["start", "end", "center", "between", "around", "evenly", "stretch", "baseline", "center-safe", "end-safe"], Te = () => ["start", "end", "center", "stretch", "center-safe", "end-safe"], z = () => ["auto", ...G()], U = () => [Va, "auto", "full", "dvw", "dvh", "lvw", "lvh", "svw", "svh", "min", "max", "fit", ...G()], D = () => [f, V, k], he = () => [...Q(), tm, em, {
     position: [V, k]
@@ -11138,21 +11138,21 @@ const Wd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, $d = rm, g
        * @see https://tailwindcss.com/docs/overscroll-behavior
        */
       overscroll: [{
-        overscroll: K()
+        overscroll: J()
       }],
       /**
        * Overscroll Behavior X
        * @see https://tailwindcss.com/docs/overscroll-behavior
        */
       "overscroll-x": [{
-        "overscroll-x": K()
+        "overscroll-x": J()
       }],
       /**
        * Overscroll Behavior Y
        * @see https://tailwindcss.com/docs/overscroll-behavior
        */
       "overscroll-y": [{
-        "overscroll-y": K()
+        "overscroll-y": J()
       }],
       /**
        * Position
@@ -12419,7 +12419,7 @@ const Wd = (f) => typeof f == "boolean" ? `${f}` : f === 0 ? "0" : f, $d = rm, g
        * @see https://tailwindcss.com/docs/text-shadow
        */
       "text-shadow": [{
-        "text-shadow": ["none", J, si, oi]
+        "text-shadow": ["none", K, si, oi]
       }],
       /**
        * Text Shadow Color
@@ -13645,7 +13645,7 @@ function zg({ value: f, slot: h }) {
       le = !1, window.clearInterval(ze);
     };
   }, []);
-  async function J(le) {
+  async function K(le) {
     q(!0), p(
       le ? "Enter your fresh PIN in the native YubiKey dialog." : "Checking saved certificate…"
     );
@@ -13664,7 +13664,7 @@ function zg({ value: f, slot: h }) {
     }
   }
   m.useEffect(() => {
-    J(!1);
+    K(!1);
   }, [f]);
   const [ae, ge] = te.useState("");
   m.useEffect(() => {
@@ -13692,7 +13692,7 @@ function zg({ value: f, slot: h }) {
     Be,
     {
       disabled: j || H || !ae || A?.enabled === !1,
-      onClick: () => J(!0)
+      onClick: () => K(!0)
     },
     j ? "SSH unlocked" : "Unlock SSH for 5 hours"
   ), j && /* @__PURE__ */ m.createElement(Be, { variant: "outline", onClick: async () => {
@@ -13702,7 +13702,7 @@ function zg({ value: f, slot: h }) {
     {
       variant: "outline",
       disabled: H,
-      onClick: () => J(!1)
+      onClick: () => K(!1)
     },
     "Check saved certificate"
   ))), /* @__PURE__ */ m.createElement("p", { className: "break-all font-mono text-xs" }, ae), A?.enabled === !1 && /* @__PURE__ */ m.createElement(m.Fragment, null, /* @__PURE__ */ m.createElement("p", { className: "text-sm text-muted-foreground" }, "In Kanidm, add a public SSH key with a unique label. Confirm that this fingerprint matches your SSH agent. Remove the key in Kanidm separately when revoking mTLS."), /* @__PURE__ */ m.createElement("code", { className: "block my-3 break-all select-all text-xs" }, f), /* @__PURE__ */ m.createElement(Be, { disabled: !ae, onClick: oe }, /* @__PURE__ */ m.createElement(cv, { size: 16 }), "Copy SSH public key"), /* @__PURE__ */ m.createElement("p", { "aria-live": "polite" }, y)), A && (!A.enabled || A.path) && /* @__PURE__ */ m.createElement(
@@ -13722,7 +13722,7 @@ function Tg({
   function B() {
     C([]), p(""), q("");
   }
-  async function J(ae) {
+  async function K(ae) {
     if (ae.preventDefault(), y) return;
     const ge = new FormData(ae.currentTarget), oe = (ze) => String(ge.get(ze) || "").trim(), le = [oe("first"), oe("second")], ce = oe("user");
     if (B(), !ce || le.some((ze) => !ze) || le[0].toLowerCase() === le[1].toLowerCase()) {
@@ -13749,7 +13749,7 @@ function Tg({
   return /* @__PURE__ */ m.createElement(
     "form",
     {
-      onSubmit: J,
+      onSubmit: K,
       onChange: B,
       className: "mt-6 space-y-3 border-t pt-4"
     },
@@ -13827,7 +13827,7 @@ function Ag(f, h) {
       (f?.profileIdentities ?? []).map((F) => [F.profileId, F])
     );
     return Q.filter((F) => {
-      const K = C(F), G = W.get(F.id), be = G ? H(Y, G.identity) || G.san && H(Y, G.san) : !1, De = K.length > 0 ? K.every((We) => (Y.ekuOids ?? []).includes(We)) : !0;
+      const J = C(F), G = W.get(F.id), be = G ? H(Y, G.identity) || G.san && H(Y, G.san) : !1, De = J.length > 0 ? J.every((We) => (Y.ekuOids ?? []).includes(We)) : !0;
       return be || !f?.session && De;
     });
   }
@@ -13839,7 +13839,7 @@ function Ag(f, h) {
     ];
   }
   function p(Y) {
-    const W = q(Y).map((K) => K.pki_mount ?? K.pkiMount).find(Boolean);
+    const W = q(Y).map((J) => J.pki_mount ?? J.pkiMount).find(Boolean);
     if (W) return W;
     const F = O();
     return F.length === 1 ? F[0] : null;
@@ -13851,17 +13851,17 @@ function Ag(f, h) {
   function B(Y) {
     return q(Y).length > 0 || j(Y);
   }
-  function J(Y) {
+  function K(Y) {
     const Q = Y.issuer?.trim().toLowerCase();
     return Q && Q === Y.subject?.trim().toLowerCase() ? "Self-issued" : Y.thumbprint && [...h.values()].some(
-      (F) => F.some((K) => K.thumbprint?.toLowerCase() === Y.thumbprint.toLowerCase())
+      (F) => F.some((J) => J.thumbprint?.toLowerCase() === Y.thumbprint.toLowerCase())
     ) || j(Y) || /\bnorthlake\b/i.test(Q || "") ? f.deploymentName || "OpenBao" : null;
   }
   function ae(Y, Q) {
     const W = C(Q);
     if (!W.length) return "";
     const F = W.filter(
-      (K) => !(Y.ekuOids ?? []).includes(K)
+      (J) => !(Y.ekuOids ?? []).includes(J)
     );
     return F.length ? ` Missing expected EKU ${F.join(", ")}.` : "";
   }
@@ -13894,8 +13894,8 @@ function Ag(f, h) {
     const Q = q(Y);
     if (!Q.length)
       return j(Y) ? "Issued by a configured OpenBao issuer, but it does not match the current profile identity/EKU rules." : "";
-    const W = Q.map((G) => G.label).join(", "), F = Q.map((G) => ae(Y, G)).filter(Boolean).join(" "), K = f?.serverSettings?.address ?? "the configured OpenBao server";
-    return f?.session ? `Matches configured OpenBao profile${Q.length > 1 ? "s" : ""} on ${K}: ${W}.${F}` : `Matches configured OpenBao profile EKU${Q.length > 1 ? "s" : ""} on ${K}: ${W}. Sign in to verify identity.`;
+    const W = Q.map((G) => G.label).join(", "), F = Q.map((G) => ae(Y, G)).filter(Boolean).join(" "), J = f?.serverSettings?.address ?? "the configured OpenBao server";
+    return f?.session ? `Matches configured OpenBao profile${Q.length > 1 ? "s" : ""} on ${J}: ${W}.${F}` : `Matches configured OpenBao profile EKU${Q.length > 1 ? "s" : ""} on ${J}: ${W}. Sign in to verify identity.`;
   }
   return {
     certificatePurpose: y,
@@ -13904,7 +13904,7 @@ function Ag(f, h) {
     matchingConfiguredProfiles: q,
     pkiMountForCertificate: p,
     isAppManageableCertificate: B,
-    inventoryOrigin: J,
+    inventoryOrigin: K,
     tlsReadiness: ge,
     certificateLifecycle: le,
     expiringSoon: ce,
@@ -13925,7 +13925,7 @@ function Bl({ title: f, detail: h, children: y }) {
   return /* @__PURE__ */ m.createElement(gg, null, /* @__PURE__ */ m.createElement(pg, null, /* @__PURE__ */ m.createElement(bg, null, f), h && /* @__PURE__ */ m.createElement(Sg, null, h)), /* @__PURE__ */ m.createElement(Eg, { className: "space-y-4" }, y));
 }
 function xg() {
-  const [f, h] = te.useState(null), [y, o] = te.useState("mTLS"), [A, C] = te.useState("Windows"), [H, q] = te.useState(""), [O, p] = te.useState(!1), [j, B] = te.useState(!1), [J, ae] = te.useState("9a"), [ge, oe] = te.useState("eccp256"), [le, ce] = te.useState("once"), [ze, Y] = te.useState("never"), [Q, W] = te.useState("9a"), F = te.useRef(0), K = te.useRef(!1);
+  const [f, h] = te.useState(null), [y, o] = te.useState("mTLS"), [A, C] = te.useState("Windows"), [H, q] = te.useState(""), [O, p] = te.useState(!1), [j, B] = te.useState(!1), [K, ae] = te.useState("9a"), [ge, oe] = te.useState("eccp256"), [le, ce] = te.useState("once"), [ze, Y] = te.useState("never"), [Q, W] = te.useState("9a"), F = te.useRef(0), J = te.useRef(!1);
   async function G() {
     const g = ++F.current;
     h((X) => X?.loadError !== void 0 ? null : X);
@@ -13966,14 +13966,14 @@ function xg() {
     };
   }, []);
   async function be(g, X = "Working…") {
-    if (!K.current) {
-      K.current = !0, B(!0), q(X);
+    if (!J.current) {
+      J.current = !0, B(!0), q(X);
       try {
         q(await g() || "Done.");
       } catch (P) {
         q(String(P));
       } finally {
-        await G(), K.current = !1, B(!1);
+        await G(), J.current = !1, B(!1);
       }
     }
   }
@@ -13985,9 +13985,9 @@ function xg() {
         "aria-labelledby": "startup-progress-label"
       }
     )));
-  const { status: De, roots: We, personal: we, card: ct, index: ut, errors: Te } = f, z = De.session, U = Ag(De, ut), D = ct.find((g) => g.slot === Q), he = D?.sshPublicKey, pe = De.profiles || [], r = ct.find((g) => g.slot === J);
+  const { status: De, roots: We, personal: we, card: ct, index: ut, errors: Te } = f, z = De.session, U = Ag(De, ut), D = ct.find((g) => g.slot === Q), he = D?.sshPublicKey, pe = De.profiles || [], r = ct.find((g) => g.slot === K);
   function M(g, X = null) {
-    const P = X?.slot || J;
+    const P = X?.slot || K;
     confirm(
       X ? X.certificate ? "Reuse the key in " + P + " and replace certificate " + X.certificate.serialNumber + "?" : "Resume with the existing key in " + P + " for " + g.label + "? This sends a new request. Check OpenBao for an earlier issuance first." : "Generate a new " + ge + " key in " + P + "? PIN " + le + ", touch " + ze + ". Interrupted issuance may leave a key on the card."
     ) && be(async () => {
@@ -14161,11 +14161,12 @@ function xg() {
       detail: "Create a key on the card or reuse an existing key. If the card flashes, touch it. Slot writes use the card management key: factory-default and PIN-protected cards need no extra entry; only a custom key asks for hex in the native dialog."
     },
     Te[2] && /* @__PURE__ */ m.createElement("p", { role: "alert" }, Te[2]),
+    r && !r.hasPrivateKey && !r.certificate && /* @__PURE__ */ m.createElement("p", { role: "status" }, "YubiKey connected. Slot ", K, " is empty and ready for enrollment."),
     /* @__PURE__ */ m.createElement("div", { className: "grid grid-cols-2 gap-3" }, /* @__PURE__ */ m.createElement(
       ri,
       {
         title: "Slot",
-        value: J,
+        value: K,
         set: ae,
         items: Og
       }
@@ -14210,8 +14211,8 @@ function xg() {
         }
       )
     )),
-    J === "9a" && r?.hasPrivateKey && /* @__PURE__ */ m.createElement("p", { className: "text-sm text-muted-foreground" }, "SSH can also use slot 9a. Renewing with the same key preserves its fingerprint. For a separate browser identity, choose Windows or an unused compatible slot."),
-    J !== "9a" && /* @__PURE__ */ m.createElement("p", { role: "alert" }, "9a is the authentication slot. Other slots may not appear in browser certificate choosers."),
+    K === "9a" && r?.hasPrivateKey && /* @__PURE__ */ m.createElement("p", { className: "text-sm text-muted-foreground" }, "SSH can also use slot 9a. Renewing with the same key preserves its fingerprint. For a separate browser identity, choose Windows or an unused compatible slot."),
+    K !== "9a" && /* @__PURE__ */ m.createElement("p", { role: "alert" }, "9a is the authentication slot. Other slots may not appear in browser certificate choosers."),
     !r?.hasPrivateKey && !r?.certificate && ze === "never" && /* @__PURE__ */ m.createElement("p", null, "While the card is unlocked, apps can use this key without a touch."),
     !r?.hasPrivateKey && le === "never" && /* @__PURE__ */ m.createElement("p", { role: "alert" }, "This permits use without PIN verification."),
     r && (r.hasPrivateKey || r.certificate) && /* @__PURE__ */ m.createElement("p", null, "Existing key policies stay unchanged. Renew installed certificates below."),
@@ -14223,7 +14224,7 @@ function xg() {
       },
       "Interrupted enrollment or key-only slot. Check OpenBao for a certificate already issued before retrying. Verify the card and slot before resuming with this existing key. Algorithm, PIN and touch settings apply only to new keys."
     ),
-    r?.certificate && /* @__PURE__ */ m.createElement("div", { className: "slot-summary" }, /* @__PURE__ */ m.createElement("strong", null, "Slot ", J, " is occupied"), /* @__PURE__ */ m.createElement("p", null, r.certificate.simpleName || r.certificate.subject), /* @__PURE__ */ m.createElement("p", null, "Existing PIN and touch policies stay with this key. Review it in Inventory before replacing a certificate."), /* @__PURE__ */ m.createElement(Be, { variant: "outline", onClick: () => o("Inventory") }, "View installed certificates")),
+    r?.certificate && /* @__PURE__ */ m.createElement("div", { className: "slot-summary" }, /* @__PURE__ */ m.createElement("strong", null, "Slot ", K, " is occupied"), /* @__PURE__ */ m.createElement("p", null, r.certificate.simpleName || r.certificate.subject), /* @__PURE__ */ m.createElement("p", null, "Existing PIN and touch policies stay with this key. Review it in Inventory before replacing a certificate."), /* @__PURE__ */ m.createElement(Be, { variant: "outline", onClick: () => o("Inventory") }, "View installed certificates")),
     pe.map((g) => /* @__PURE__ */ m.createElement("article", { key: g.id }, /* @__PURE__ */ m.createElement("strong", null, g.label), /* @__PURE__ */ m.createElement("p", null, g.description), /* @__PURE__ */ m.createElement(
       Be,
       {
@@ -14231,7 +14232,7 @@ function xg() {
         onClick: () => M(g, r?.hasPrivateKey ? r : null)
       },
       r?.hasPrivateKey ? "Resume · Reuse key on " : "Request on ",
-      J
+      K
     )))
   )), y === "Inventory" && /* @__PURE__ */ m.createElement(m.Fragment, null, /* @__PURE__ */ m.createElement(
     Bl,
@@ -14240,7 +14241,7 @@ function xg() {
       detail: "Windows · Current user · Personal"
     },
     Te[1] ? /* @__PURE__ */ m.createElement("p", { role: "alert" }, Te[1]) : we.length ? /* @__PURE__ */ m.createElement(m.Fragment, null, /* @__PURE__ */ m.createElement("div", { className: "cert-list" }, /* @__PURE__ */ m.createElement("h2", { className: "cert-label" }, De.deploymentName || "OpenBao", " and self-issued", /* @__PURE__ */ m.createElement("span", null, R.length)), R.map(({ c: g, origin: X }) => I(g, null, X)), !R.length && /* @__PURE__ */ m.createElement("p", null, "No matching certificates installed.")), w.length > 0 && /* @__PURE__ */ m.createElement("details", { className: "other-certs" }, /* @__PURE__ */ m.createElement("summary", null, "Not managed by this app ", /* @__PURE__ */ m.createElement("span", null, w.length)), w.map((g) => I(g)))) : /* @__PURE__ */ m.createElement("p", null, "No personal certificates.")
-  ), /* @__PURE__ */ m.createElement(Bl, { title: "On the YubiKey", detail: "PIV slots on the connected card" }, Te[2] && /* @__PURE__ */ m.createElement("p", { role: "alert" }, Te[2]), !ct.length && !Te[2] && /* @__PURE__ */ m.createElement("p", null, "Connect a YubiKey and refresh."), ct.map((g) => /* @__PURE__ */ m.createElement("div", { key: g.slot }, /* @__PURE__ */ m.createElement("strong", null, g.slot, " · ", g.label), /* @__PURE__ */ m.createElement("p", null, g.hasPrivateKey ? [
+  ), /* @__PURE__ */ m.createElement(Bl, { title: "On the YubiKey", detail: "PIV slots on the connected card" }, Te[2] && /* @__PURE__ */ m.createElement("p", { role: "alert" }, Te[2]), !Te[2] && /* @__PURE__ */ m.createElement("p", { role: "status" }, ct.length ? "YubiKey connected." : "Connect a YubiKey and refresh."), ct.map((g) => /* @__PURE__ */ m.createElement("div", { key: g.slot }, /* @__PURE__ */ m.createElement("strong", null, g.slot, " · ", g.label), /* @__PURE__ */ m.createElement("p", null, g.hasPrivateKey ? [
     g.keyAlgorithm,
     "PIN " + g.pinPolicy,
     "Touch " + g.touchPolicy
@@ -14269,7 +14270,7 @@ function xg() {
       g === "9a" ? "9a · Authentication" : "9d · Separate SSH key"
     ))),
     Q === "9d" && /* @__PURE__ */ m.createElement("p", { className: "text-sm text-muted-foreground" }, "Use a dedicated issuer client certificate in 9d. Check that the slot is empty before creating a key. Leave 9a in place for web sign-in."),
-    Te[2] || (he ? /* @__PURE__ */ m.createElement(m.Fragment, null, /* @__PURE__ */ m.createElement("p", { className: "text-sm text-muted-foreground" }, "Current key: PIN ", D?.pinPolicy || "unknown", " · Touch ", D?.touchPolicy || "unknown", ".", D?.touchPolicy?.toLowerCase() === "cached" && " Touch is cached for 15 seconds.", " ", "New-key defaults never change existing keys."), /* @__PURE__ */ m.createElement(zg, { key: he, value: he, slot: Q })) : /* @__PURE__ */ m.createElement("p", null, D && !D.hasPrivateKey && !D.certificate ? /* @__PURE__ */ m.createElement(m.Fragment, null, "Slot ", Q, " is empty. Go to mTLS → YubiKey PIV and select ", Q, " to create a key and client certificate.") : /* @__PURE__ */ m.createElement(m.Fragment, null, "Check slot ", Q, " in Inventory and refresh. SSH requires a P-256 or RSA-2048 key and its client certificate.")))
+    Te[2] || (he ? /* @__PURE__ */ m.createElement(m.Fragment, null, /* @__PURE__ */ m.createElement("p", { className: "text-sm text-muted-foreground" }, "Current key: PIN ", D?.pinPolicy || "unknown", " · Touch ", D?.touchPolicy || "unknown", ".", D?.touchPolicy?.toLowerCase() === "cached" && " Touch is cached for 15 seconds.", " ", "New-key defaults never change existing keys."), /* @__PURE__ */ m.createElement(zg, { key: he, value: he, slot: Q })) : /* @__PURE__ */ m.createElement("p", null, D && !D.hasPrivateKey && !D.certificate ? /* @__PURE__ */ m.createElement(m.Fragment, null, "YubiKey connected. Slot ", Q, " is empty. Go to mTLS → YubiKey PIV and select ", Q, " to create a key and client certificate.") : /* @__PURE__ */ m.createElement(m.Fragment, null, "Check slot ", Q, " in Inventory and refresh. SSH requires a P-256 or RSA-2048 key, its client certificate, and a matching smart-card identity in Windows Personal.")))
   ), y === "Trust" && /* @__PURE__ */ m.createElement(
     Bl,
     {

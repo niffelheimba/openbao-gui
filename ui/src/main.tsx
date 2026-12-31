@@ -470,8 +470,11 @@ function App() {
             <Section
               title="YubiKey PIV enrollment"
               detail="Create a key on the card or reuse an existing key. If the card flashes, touch it. Slot writes use the card management key: factory-default and PIN-protected cards need no extra entry; only a custom key asks for hex in the native dialog."
-            >
-              {errors[2] && <p role="alert">{errors[2]}</p>}
+              >
+                {errors[2] && <p role="alert">{errors[2]}</p>}
+                {chosen && !chosen.hasPrivateKey && !chosen.certificate && (
+                  <p role="status">YubiKey connected. Slot {slot} is empty and ready for enrollment.</p>
+                )}
               <div className="grid grid-cols-2 gap-3">
                 <Choice
                   title="Slot"
@@ -608,7 +611,9 @@ function App() {
                 </>
               )}
             </Section>
-            <Section title="On the YubiKey" detail="PIV slots on the connected card">{errors[2] && <p role="alert">{errors[2]}</p>}{!card.length && !errors[2] && <p>Connect a YubiKey and refresh.</p>}
+            <Section title="On the YubiKey" detail="PIV slots on the connected card">
+              {errors[2] && <p role="alert">{errors[2]}</p>}
+              {!errors[2] && <p role="status">{card.length ? "YubiKey connected." : "Connect a YubiKey and refresh."}</p>}
               {card.map((s) => (
                 <div key={s.slot}>
                   <strong>
@@ -674,8 +679,8 @@ function App() {
               ) : (
                 <p>
                   {sshSlot && !sshSlot.hasPrivateKey && !sshSlot.certificate
-                    ? <>Slot {sshChoice} is empty. Go to mTLS → YubiKey PIV and select {sshChoice} to create a key and client certificate.</>
-                    : <>Check slot {sshChoice} in Inventory and refresh. SSH requires a P-256 or RSA-2048 key and its client certificate.</>}
+                    ? <>YubiKey connected. Slot {sshChoice} is empty. Go to mTLS → YubiKey PIV and select {sshChoice} to create a key and client certificate.</>
+                    : <>Check slot {sshChoice} in Inventory and refresh. SSH requires a P-256 or RSA-2048 key, its client certificate, and a matching smart-card identity in Windows Personal.</>}
                 </p>
               ))}
           </Section>

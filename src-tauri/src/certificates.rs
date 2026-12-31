@@ -347,7 +347,7 @@ pub(crate) fn piv_error(code: Option<i32>) -> &'static str {
         Some(5) => "Cannot establish slot state. Check PIV metadata support and card firmware.",
         Some(6) => "Slot contents changed or key mismatch. Refresh before continuing.",
         Some(7) => "Certificate storage could not be verified. Refresh inventory before retrying.",
-        Some(30) => "Windows cannot access the card certificate. Check Current User > Personal and the smart-card driver.",
+        Some(30) => "Windows could not open a matching smart-card certificate and key for this slot. Reinsert the YubiKey, then check Current User > Personal for the slot's client certificate and its smart-card private-key association before unlocking SSH.",
         Some(31) => "The issuer rejected the mTLS identity or card attestation. Check the enrollment policy.",
         Some(33) => "Enrollment timed out. Check the Windows PIN dialog and card touch.",
         Some(37) => "Windows smart-card authentication failed. Check PIN attempts before retrying.",

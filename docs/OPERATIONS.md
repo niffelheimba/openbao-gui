@@ -23,6 +23,17 @@ should remain in place. After an interruption during deletion, refresh the same
 card before deciding whether to retry. Verify separately that certificate
 removal still leaves its private key in place.
 
+## SSH unlock after PIV enrollment
+
+An occupied slot with a certificate does not guarantee Windows can use that
+key. SSH unlock needs the matching client certificate in **Current User →
+Personal**, linked to the Microsoft Smart Card Key Storage Provider. If it is
+missing after enrollment, reinsert the same card and allow Windows certificate
+propagation to run. Then check the certificate and its private-key association
+in `certmgr.msc`. A manually imported public certificate alone does not create
+the association. Do not regenerate the slot key just to repair the Windows
+association.
+
 If the card is lost, revoke the certificate through your issuer and remove its SSH public key from Kanidm separately. Check propagation on enrolled hosts and close existing sessions. Keep a spare enrolled card and an independent administrator access path. Back up deployment configuration, public roots, serials and verified installer hashes. Replace lost non-exportable keys by re-enrolling.
 
 ## Windows release candidate
