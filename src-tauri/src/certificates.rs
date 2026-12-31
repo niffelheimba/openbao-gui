@@ -755,23 +755,14 @@ fn run_powershell(script: &str) -> AppResult<std::process::Output> {
 
 #[cfg(windows)]
 fn run_ykman(args: &[&str]) -> AppResult<std::process::Output> {
-    use std::os::windows::process::CommandExt;
-    use std::time::{Duration, Instant};
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    use std::sync::Mutex;
+    use std::time::Duration;
     let executable = find_ykman();
     if !executable.is_absolute() || !executable.is_file() {
         return Err(AppError::Certificate(
             "Install YubiKey Manager CLI under Program Files/Yubico/YubiKey Manager CLI.".into(),
         ));
     }
-    let ykman_data = tempfile::Builder::new()
-        .prefix("openbao-ykman-")
-        .tempdir()
-        .map_err(|_| {
-            AppError::Certificate(
-                "could not create a private YubiKey Manager work directory".into(),
-            )
-        })?;
     if !matches!(
         args,
         ["piv", "keys", "info", _] | ["piv", "certificates", "export", _, _]
@@ -780,7 +771,55 @@ fn run_ykman(args: &[&str]) -> AppResult<std::process::Output> {
             "Only read-only inventory commands are permitted".into(),
         ));
     }
-    let mut child = Command::new(&executable)
+    // Overlapping ykman processes transiently fail to open the YubiKey
+    // ("Failed opening device", "Failed to connect to YubiKey"), and the
+    // Windows smart card subsystem holds the card briefly right after
+    // insertion. Serialize our own invocations and retry that failure
+    // class instead of surfacing it as a hard inspection error.
+    static YKMAN_SERIALIZE: Mutex<()> = Mutex::new(());
+    let _serialize = YKMAN_SERIALIZE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut output = run_ykman_once(&executable, args)?;
+    let mut attempts = 1;
+    while attempts < 3 && ykman_output_is_transient(&output) {
+        attempts += 1;
+        std::thread::sleep(Duration::from_millis(1500));
+        output = run_ykman_once(&executable, args)?;
+    }
+    Ok(output)
+}
+
+#[cfg(windows)]
+fn ykman_output_is_transient(output: &std::process::Output) -> bool {
+    if output.status.success() {
+        return false;
+    }
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+    .to_ascii_lowercase();
+    text.contains("failed opening device")
+        || text.contains("failed to connect")
+        || text.contains("sharing violation")
+        || text.contains("other outstanding requests")
+        || text.contains("cannot be accessed")
+}
+
+#[cfg(windows)]
+fn run_ykman_once(executable: &std::path::Path, args: &[&str]) -> AppResult<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+    use std::time::{Duration, Instant};
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let ykman_data = tempfile::Builder::new()
+        .prefix("openbao-ykman-")
+        .tempdir()
+        .map_err(|_| {
+            AppError::Certificate(
+                "could not create a private YubiKey Manager work directory".into(),
+            )
+        })?;
+    let mut child = Command::new(executable)
         .args(args)
         .env("XDG_DATA_HOME", ykman_data.path())
         .env("XDG_CACHE_HOME", ykman_data.path())
@@ -1298,6 +1337,39 @@ fn run_windows(_program: &str, _args: &[&str]) -> AppResult<std::process::Output
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn transient_ykman_connect_failures_are_classified_for_retry() {
+        use std::os::windows::process::ExitStatusExt;
+        let sample = |stderr: &str| std::process::Output {
+            status: std::process::ExitStatus::from_raw(0x100),
+            stdout: Vec::new(),
+            stderr: stderr.as_bytes().to_vec(),
+        };
+        assert!(ykman_output_is_transient(&sample(
+            "WARNING: Failed opening device\nERROR: Failed to connect to YubiKey."
+        )));
+        assert!(ykman_output_is_transient(&sample(
+            "ERROR: Failed to connect to YubiKey."
+        )));
+        assert!(ykman_output_is_transient(&sample(
+            "Error: The smart card cannot be accessed because of other outstanding requests."
+        )));
+        // Card-answered conditions are definite and must not be retried.
+        assert!(!ykman_output_is_transient(&sample(
+            "ERROR: No key stored in slot 9D (KEY_MANAGEMENT)."
+        )));
+        assert!(!ykman_output_is_transient(&sample(
+            "ERROR: No certificate found."
+        )));
+        let success = std::process::Output {
+            status: std::process::ExitStatus::from_raw(0),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        };
+        assert!(!ykman_output_is_transient(&success));
+    }
 
     #[test]
     fn recovery_requires_the_reviewed_slot_state() {
