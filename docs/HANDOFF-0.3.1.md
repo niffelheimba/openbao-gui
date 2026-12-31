@@ -78,6 +78,47 @@ Not performed (left to the owner): clean-VM install/upgrade/uninstall test
 (OPERATIONS.md step 3), hardware enrollment test on the user's empty 9a/9d
 slots, and Kanidm/portal-side communication.
 
+## Follow-up (0.3.2): ykman transient contention
+
+Reported after 0.3.1 install: "Certificate operation failed: YubiKey Manager
+could not inspect the PIV slot (exit 1)". Root cause, reproduced on the user's
+machine (2026-12-31 ~02:00 ET):
+
+- The card was healthy and all slots empty; solo `ykman piv keys info` runs
+  return the handled "No key stored in slot …" text in under a second.
+- When two ykman processes open the YubiKey at once (or the Windows smart card
+  subsystem holds the card, e.g. right after insertion), ykman exits 1 with
+  `WARNING: Failed opening device` / `ERROR: Failed to connect to YubiKey.`
+  — text the empty-slot matchers do not recognize, surfacing as a hard
+  inspection error. Reproduced by running `piv certificates export` while six
+  `piv keys info` processes ran.
+- The desktop could self-collide: the UI refresh issues
+  `list_all_personal_certificates` and `list_yubikey_certificates` via
+  `Promise.allSettled`, and the enrollment pre-check spawns ykman without
+  sharing the `CARD_WRITE` guard used by enrollment/SSH.
+- One orphaned ykman process (started 01:07:17, parent not captured, exited on
+  its own ~20 min later) was observed during the user's failing session; the
+  app's 45-second kill applies to its own spawns, so this one likely lost its
+  parent (0.3.0 instance replaced mid-flow). Unresolved, but the retry path
+  reduces the window.
+
+Fix (0.3.2, in `certificates.rs`): `run_ykman` now serializes all app ykman
+invocations behind a process-wide mutex and retries the transient failure
+class up to three attempts with a 1.5-second backoff; `run_ykman_once` keeps
+the spawn/45-second-kill behavior unchanged. Timeouts and spawn errors still
+fail immediately. A regression test classifies the observed texts. Immediate
+user-side workarounds on 0.3.1: wait a few seconds after inserting the card
+and retry; don't click during a refresh.
+
+Side observations for the owner (no action taken): `CurrentUser\My` holds
+five certificates associated with the Microsoft Smart Card Key Storage
+Provider — the pilot leaf `E6A148…` (container on the deleted 9a pilot key)
+and four DoD CAC certificates whose card is not inserted. They were proven
+not to block ykman, but they can cause "insert smart card" waits in other
+apps; cleanup is the owner's decision. The `Northlake-PIV-Leaf-Renewal`
+scheduled task (next run 12:18 ET) will report "Missing Windows smart-card
+association" for the stale pilot leaf.
+
 ## Suggested pickup for the primary chat
 
 1. Review the three code commits (small; the bundle diff is a single line).
