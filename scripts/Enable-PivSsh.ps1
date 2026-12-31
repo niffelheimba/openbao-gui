@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory,ParameterSetName="Add")][string[]]$Hosts,
     [Parameter(ParameterSetName="Add")][string[]]$TrustedHostKeys,
     [ValidateSet("9a","9d")][string]$Slot="9a",
-    [switch]$PromptOnConnect,
+    [Parameter(ParameterSetName="Add")][switch]$PromptOnConnect,
+    [Parameter(ParameterSetName="Add")][switch]$ManualUnlock,
     [Parameter(ParameterSetName="Add")][string]$Client = "$env:LOCALAPPDATA\OpenBao Certificate Client\openbao-certificate-client.exe",
     [Parameter(Mandatory,ParameterSetName="Remove")][switch]$Remove
 )
@@ -69,7 +70,8 @@ if ($Remove) {
     $pattern = $Hosts -join ','
     # system() on Windows runs the static Match command via cmd.exe.
     # No hostname or remote command is interpolated into the exec argument.
-    $hook = if ($PromptOnConnect) { "--connect-ssh $Principal $Slot" } elseif ($Slot -ceq '9a') { "--ensure-ssh $Principal" } else { throw 'Use -PromptOnConnect with slot 9d.' }
+    if ($ManualUnlock -and $PromptOnConnect) { throw 'Choose either automatic prompting or -ManualUnlock.' }
+    $hook = if ($ManualUnlock) { "--check-ssh $Principal $Slot" } else { "--connect-ssh $Principal $Slot" }
     $block = @(
         $begin
         "Host $($Hosts -join ' ')"

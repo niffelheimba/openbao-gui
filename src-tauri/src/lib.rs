@@ -1108,10 +1108,11 @@ pub fn run() {
                 std::thread::spawn(move || {
                     let args: Vec<_> = std::env::args().skip(2).collect();
                     if let [user, slot] = args.as_slice() {
-                        if ssh_certificate::open_window(user, slot).is_ok() {
-                            while ssh_certificate::ssh_unlocked() {
+                        match ssh_certificate::open_window(user, slot) {
+                            Ok(()) => while ssh_certificate::ssh_unlocked() {
                                 std::thread::sleep(Duration::from_secs(1));
-                            }
+                            },
+                            Err(error) => ssh_certificate::report_unlock_error(error),
                         }
                     }
                     handle.exit(0);

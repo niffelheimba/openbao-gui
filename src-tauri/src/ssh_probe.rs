@@ -54,6 +54,37 @@ fn listed(keys: &[u8], expected: &str) -> bool {
     })
 }
 
+pub(crate) fn agent_lists(expected: &str, timeout: Duration) -> AppResult<bool> {
+    let executable =
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or(AppError::Internal)?)
+            .join("System32")
+            .join("OpenSSH")
+            .join("ssh-add.exe");
+    let output = tempfile::NamedTempFile::new().map_err(|_| AppError::Internal)?;
+    let mut child = client(&executable)
+        .env("SSH_AUTH_SOCK", r"\\.\pipe\northlake-piv-ssh-v1")
+        .arg("-L")
+        .stdout(output.reopen().map_err(|_| AppError::Internal)?)
+        .spawn()
+        .map_err(|_| invalid("Windows OpenSSH ssh-add.exe unavailable."))?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                let bytes = std::fs::read(output.path()).map_err(|_| AppError::Internal)?;
+                return Ok(listed(&bytes, expected));
+            }
+            Ok(Some(_)) => return Ok(false),
+            Ok(None) if start.elapsed() < timeout => std::thread::sleep(Duration::from_millis(80)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(invalid("SSH agent did not respond."));
+            }
+        }
+    }
+}
+
 fn classify(log: &str) -> Option<(bool, &'static str)> {
     for line in log.lines() {
         if line.starts_with("Authenticated to ") && line.ends_with(" using \"publickey\".") {
@@ -222,36 +253,8 @@ fn run(user: String, hosts: Vec<String>, key: String, certificate: bool) -> AppR
     } else {
         value.to_owned()
     };
-    let list = path.join("agent.txt");
     std::fs::write(&public, format!("{}\n", selected.trim())).map_err(|_| AppError::Internal)?;
-    let output = std::fs::File::create(&list).map_err(|_| AppError::Internal)?;
-    let mut child = client(&base.join("ssh-add.exe"))
-        .env("SSH_AUTH_SOCK", r"\\.\pipe\northlake-piv-ssh-v1")
-        .arg("-L")
-        .stdout(output)
-        .spawn()
-        .map_err(|_| invalid("Windows OpenSSH ssh-add.exe unavailable."))?;
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(Some(_)) => {
-                return Err(invalid("Unlock SSH in this client and keep the tray open."))
-            }
-            Ok(None) if start.elapsed() < Duration::from_secs(15) => {
-                std::thread::sleep(Duration::from_millis(80))
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(invalid("SSH agent did not respond."));
-            }
-        }
-    }
-    if !listed(
-        &std::fs::read(list).map_err(|_| AppError::Internal)?,
-        selected.trim(),
-    ) {
+    if !agent_lists(&selected, Duration::from_secs(15))? {
         if certificate {
             return Err(invalid("Agent must advertise the signed SSH identity. Unlock SSH with your YubiKey in this client."));
         }

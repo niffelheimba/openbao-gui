@@ -140,6 +140,21 @@ had no matching certificate. The native helper now reports its Windows
 smart-card signer failure before requesting a PIN. See `docs/OPERATIONS.md`
 for Windows certificate propagation checks.
 
+## v0.3.3 pickup
+
+This release includes both desktop roadmap items, the empty-slot and Windows
+identity diagnostics, and connect-time PIN prompts by default for managed
+Windows OpenSSH hosts. The installer includes `Enable-PivSsh.ps1`; use 9a
+for a shared sign-in key or 9d for a dedicated enrolled SSH key. The app's
+slot selector does not edit the managed host block. Old managed 9a blocks
+that point to the upgraded executable also prompt; `-ManualUnlock` writes
+the explicit read-only check. The hook verifies that the live agent offers
+the selected signed identity before enabling authentication.
+
+The offline Windows hook checks cover default prompting, both slots, manual
+mode, failure, and unrelated hosts. Real PIN/SSH and spare-card deletion
+acceptance remain separate hardware checks.
+
 ## Suggested pickup for the primary chat
 
 1. Review the three code commits (small; the bundle diff is a single line).

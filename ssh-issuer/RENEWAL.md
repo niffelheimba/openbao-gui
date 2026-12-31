@@ -2,7 +2,20 @@
 
 ## VS Code connection prompt
 
-Use the matching client and issuer. Run scripts/Enable-PivSsh.ps1 with the reviewed hosts, principal and pins plus -PromptOnConnect -Slot 9d (or 9a for the current key). The opt-in Match exec hook can also prompt on configuration queries such as ssh -G. The legacy --ensure-ssh remains read-only. Use Windows OpenSSH. Allow time to enter a fresh PIN in the native PIV dialog. Cancel unexpected requests. A successful unlock starts a tray instance for up to five hours. Lock from that instance. Lock any live window for another slot before switching. Touch Never skips reminders. Cached touch still requires hardware interaction after the cache expires.
+With v0.3.3, configured Windows OpenSSH hosts prompt on connect while locked.
+Run `Enable-PivSsh.ps1` (in the installed client folder or `scripts/` in the
+source) with the reviewed hosts, principal and pins. The default slot is `9a`
+(shared sign-in key); use `-Slot 9d` for a separately enrolled key. This
+updates the managed host block; changing the slot in the app does not edit it.
+Existing managed `--ensure-ssh` entries that point to the upgraded client
+also prompt on connect. If the entry points to a separate pilot executable,
+rerun setup with the v0.3.3 path. Unmanaged hosts are unaffected.
+
+OpenSSH evaluates Match commands for configuration queries such as `ssh -G`,
+which can also trigger the prompt. Use `-ManualUnlock` to opt out; the hook
+then checks the existing approval without prompting. Lock a live approval
+from the tray instance that owns it before switching slots. A successful
+unlock lasts up to five hours. Hardware touch still follows the slot policy.
 
 ## Issuer upgrade
 
@@ -23,8 +36,8 @@ Verify the actual API responses using the intended service identity before rollo
    smart-card provider and an existing slot 9a key with PIN Once. Keep the
    trusted issuer endpoint and CA in the existing 64-bit machine policy. The
    legacy AutoRenew=1 policy permits only that exact endpoint for the native
-   helper. The desktop requires an interactive approval; the SSH configuration
-   hook cannot request, refresh, or extend a certificate. No agent service,
+   helper. The SSH hook can start interactive approval; it never extends an
+   existing window or bypasses PIN verification. No agent service,
    external SSH signer, public key registration or slot write is required.
 2. Check the actual Ed25519 **host** fingerprints from the consoles or a
    previously authenticated known_hosts file. The pins are not the SSH user CA.
@@ -46,17 +59,18 @@ Verify the actual API responses using the intended service identity before rollo
    aliases, inaccessible to the automation account. To migrate from the pilot,
    close the old tray, stop its dedicated WinCryptSSHAgent and remove any
    optional per-user startup using Set-PivAgentStartup.ps1 -Disable.
-4. Open SSH and choose Unlock SSH for 5 hours. Enter the PIV PIN only in
-   the native desktop hardware prompt. Touch the key when it flashes.
-   Check both hosts, then use Lock SSH now and verify a new login fails.
+4. Connect to a configured host while locked and enter the PIV PIN in the
+   native desktop prompt. Touch the key when it flashes. Check that the second
+   configured host reuses that approval. Lock the tray and verify the next
+   configured connection prompts again.
    Keep the tray open. Reopening it starts locked. Sleep does not pause the
    five-hour clock. The child uses a private control channel and an OpenSSH
    named pipe for this Windows user. It offers only the verified certificate,
    refuses forwarding and arbitrary signing, and checks host-bound signatures
    against ~/.ssh/northlake-piv-hosts.sha256.
 
-Windows OpenSSH evaluates Match even for ssh -G. This hook only checks
-the saved public certificate and availability of the private pipe. During
+The read-only manual-unlock hook checks the saved public certificate and
+whether the agent offers that identity. During
 approval any process running as you can start ssh.exe against approved hosts.
 The CA can establish card origin and a PIN policy, not remote proof of a fresh
 PIN. The fresh PIN check belongs to this client. Prevent alternative enrollment

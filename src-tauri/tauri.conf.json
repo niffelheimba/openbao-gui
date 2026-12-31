@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "OpenBao Certificate Client",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "identifier": "org.openbao.certificate-client",
   "build": {
     "frontendDist": "../src"
@@ -31,7 +31,11 @@
     "category": "Utility",
     "shortDescription": "Enroll certificates from OpenBao",
     "longDescription": "Per-user Windows root trust and certificate enrollment through OpenBao and OIDC.",
-    "resources": ["resources/deployment.json", "Northlake.Piv.exe"],
+    "resources": {
+      "resources/deployment.json": "resources/deployment.json",
+      "Northlake.Piv.exe": "Northlake.Piv.exe",
+      "../scripts/Enable-PivSsh.ps1": "Enable-PivSsh.ps1"
+    },
     "windows": {
       "webviewInstallMode": { "type": "skip" },
       "nsis": {

@@ -132,7 +132,12 @@ PIV to recover a single request. A failed import after issuance can leave a
 certificate in OpenBao. Check before issuing again. Removing a certificate
 revokes it first and may leave a revoked copy if local deletion is cancelled.
 
-For SSH, select **SSH → Unlock SSH for 5 hours**. Windows software keys cannot be used for this flow. Use a supported YubiKey with an existing authentication key in 9a. Read the [tray agent setup](ssh-issuer/RENEWAL.md) before enabling pilot aliases.
+For SSH, a configured Windows OpenSSH host prompts for the PIV PIN on connect
+when locked. Manual unlock is also available in the SSH tab. Slot **9a** shares
+the card authentication key with web sign-in; slot **9d** lets you enroll a
+separate SSH key and client certificate. Choosing a slot in the app does not
+change your SSH host configuration. Use the [Windows SSH setup](ssh-issuer/RENEWAL.md)
+to select the same slot for the intended hosts.
 
 Start with the [issuer setup and pilot guide](ssh-issuer/README.md). Issuance is disabled until an administrator sets the HTTPS issuer and SSH CA public key. The issuer is a separate enrollment service. It handles no SSH traffic. Each SSH server must be configured to trust that CA and reject other login methods for restricted accounts.
 
@@ -147,7 +152,7 @@ commands remain native. Test with a spare physical card before adoption.
 
 The YubiKey inventory checks for one connected device and an available PIV application. It checks for a blocked PIN where firmware supports retry metadata. Stop after a rejected PIN and verify your recovery procedure before trying again.
 
-Use **SSH → Test SSH access** on two previously verified hosts. Keep the client in the tray. Choose **Lock SSH now** to stop new logins. Existing shell sessions remain open.
+Use **SSH → Test SSH access** on two previously verified hosts. Keep the client in the tray. Locking ends the current approval; the next configured connection needs a fresh PIN. Existing shell sessions remain open.
 
 ## Recovery, release and roadmap
 

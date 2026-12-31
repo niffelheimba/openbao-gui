@@ -94,7 +94,7 @@ export function SSHAccess({ value, slot }: { value: string; slot: string }) {
         <h3 className="font-semibold">SSH user certificate</h3>
         <p className="text-sm text-muted-foreground">
           {unlocked ? "The tray agent is unlocked."
-            : "Enter your PIV PIN in the desktop client to unlock SSH for up to five hours."}
+            : "Connect to a configured host to unlock with your PIV PIN. You can also unlock here before testing."}
           {" "}Lock from the tray at any time. The deadline never extends. Active connections remain open.
         </p>
         <p role="status">{notice}</p>

@@ -21,7 +21,7 @@ try {
     if (([IO.File]::ReadAllText($pinFile)).Trim() -cne ('SHA256:'+('A'*43))) {throw 'Host pin missing'}
     $copy=Join-Path $root 'test.config'
     $rendered=[IO.File]::ReadAllText($config).Replace('openbao-certificate-client.exe','result.cmd')
-    if (!$rendered.Contains('result.cmd') -or !$rendered.EndsWith($prior)) { throw 'Unexpected changes outside hook' }
+    if (!$rendered.Contains('result.cmd --connect-ssh pilot 9a') -or !$rendered.EndsWith($prior)) { throw 'Default connect-time prompt missing, or unrelated config changed' }
     Set-Content $copy $rendered -Encoding ascii
     foreach($status in 0,1){
         [IO.File]::WriteAllText($stub,"@exit /b $status")
@@ -37,11 +37,13 @@ try {
             } elseif ($result -notmatch '(?m)^pubkeyauthentication (false|no)\s*$' -or $result -match '9a-cert.pub') {throw 'Renewal failure did not block authentication'}
         }
     }
-    & $install @argsForPilot -PromptOnConnect -Slot 9d
+    & $install @argsForPilot -Slot 9d
     $split = [IO.File]::ReadAllText($config)
     if (!$split.Contains('--connect-ssh pilot 9d') -or !$split.Contains('9d-cert.pub') -or $split.Contains('9a-cert.pub') -or !$split.EndsWith($prior)) {
         throw 'Slot selection or prompt hook missing'
     }
+    & $install @argsForPilot -Slot 9d -ManualUnlock
+    if (![IO.File]::ReadAllText($config).Contains('--check-ssh pilot 9d')) { throw 'Manual-only preflight missing' }
     & $install -Remove
     if ([IO.File]::ReadAllText($config) -cne $prior){throw 'Rollback failed'}
     Write-Host 'Windows SSH hook checks passed'

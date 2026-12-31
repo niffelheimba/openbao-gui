@@ -240,6 +240,9 @@ impl DesktopAgent {
         );
         if agent.signal(b"issued").is_err() {
             let result = agent.0.wait().map_err(|_| AppError::Internal)?;
+            if result.code() == Some(2) {
+                return Err(AppError::Cancelled);
+            }
             return Err(AppError::Certificate(
                 crate::certificates::piv_error(result.code()).into(),
             ));
@@ -307,7 +310,7 @@ fn enroll(key: String, issue: bool, slot: &str, expected: Option<&str>) -> AppRe
     let mut pending = None;
     let dir;
     let line = if issue {
-        if ssh_unlocked() {
+        if pipe_live() {
             return Err(AppError::Certificate(
                 "SSH is already unlocked. Lock it before starting a new window.".into(),
             ));
@@ -445,12 +448,15 @@ pub fn connect(user: &str, slot: &str) -> AppResult<i32> {
 
 pub fn open_window(user: &str, slot: &str) -> AppResult<()> {
     let _guard = crate::CARD_WRITE.try_lock().map_err(|_| invalid())?;
+    installed(slot)?;
     let card = list_yubikey_certificates()?;
     let key = card
         .iter()
         .find(|c| c.slot == slot)
         .and_then(|c| c.ssh_public_key.clone())
-        .ok_or_else(invalid)?;
+        .ok_or_else(|| AppError::Certificate(format!(
+            "SSH needs an enrolled key and client certificate in slot {slot}. Connect the intended YubiKey and check Inventory."
+        )))?;
     enroll(key, true, slot, Some(user))?;
     Ok(())
 }
@@ -466,11 +472,43 @@ pub fn ensure_ssh(user: &str, slot: &str) -> i32 {
         return 2;
     }
     if let (Ok(dest), Ok(cfg), Ok(current)) = (installed(slot), settings(), now()) {
-        if fresh_for(&dest, &cfg.ca, user, current) && pipe_live() {
-            return 0;
+        if pipe_live() && fresh_for(&dest, &cfg.ca, user, current) {
+            if let Ok(line) = std::fs::read_to_string(dest) {
+                if crate::ssh_probe::agent_lists(&line, std::time::Duration::from_secs(2))
+                    .unwrap_or(false)
+                {
+                    return 0;
+                }
+            }
         }
     }
     1
+}
+
+pub fn report_unlock_error(error: AppError) {
+    if matches!(error, AppError::Cancelled) {
+        return;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(
+            owner: *mut std::ffi::c_void,
+            text: *const u16,
+            title: *const u16,
+            style: u32,
+        ) -> i32;
+    }
+    let text: Vec<u16> = error.to_string().encode_utf16().chain([0]).collect();
+    let title: Vec<u16> = "OpenBao — SSH unlock".encode_utf16().chain([0]).collect();
+    // Both NUL-terminated buffers live for the duration of the synchronous dialog.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            0x0005_0030,
+        )
+    };
 }
 
 #[tauri::command]

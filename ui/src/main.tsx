@@ -653,19 +653,22 @@ function App() {
         {page === "SSH" && (
           <Section
             title="SSH access"
-            detail="Choose the slot configured for your SSH hosts. One approval covers both pilot hosts."
+             detail="OpenBao-managed Windows SSH hosts prompt for your PIV PIN when you connect while locked. An approved window lasts up to five hours."
           >
             <div className="flex gap-2">
               {["9a", "9d"].map(id => (
                 <Button key={id} variant={sshChoice === id ? "default" : "outline"}
                   aria-pressed={sshChoice === id} onClick={() => setSshChoice(id)}>
-                  {id === "9a" ? "9a · Authentication" : "9d · Separate SSH key"}
+                  {id === "9a" ? "9a · Shared sign-in key" : "9d · Dedicated SSH key"}
                 </Button>
               ))}
             </div>
-            {sshChoice === "9d" && <p className="text-sm text-muted-foreground">
-              Use a dedicated issuer client certificate in 9d. Check that the slot is empty before creating a key. Leave 9a in place for web sign-in.
-            </p>}
+            <p className="text-sm text-muted-foreground">
+              {sshChoice === "9a"
+                ? "Reuse the authentication key in slot 9a for both SSH and web sign-in."
+                : "Use a different key and client certificate in slot 9d for SSH. This keeps the SSH identity separate from web sign-in in 9a."}
+              {" "}This selector only changes what you view or unlock here. Set the same slot in the Windows SSH setup script to switch your host connections.
+            </p>
             {errors[2] ||
               (ssh ? (
                 <>
