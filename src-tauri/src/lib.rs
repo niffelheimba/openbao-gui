@@ -8,7 +8,7 @@ mod ssh_certificate;
 #[cfg(windows)]
 mod ssh_probe;
 #[cfg(windows)]
-pub use ssh_certificate::ensure_ssh;
+pub use ssh_certificate::{ensure_ssh,connect};
 mod state;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -1075,6 +1075,25 @@ pub fn run() {
                         let _ = window_to_hide.hide();
                     }
                 });
+            }
+            #[cfg(windows)]
+            if std::env::args().nth(1).as_deref() == Some("--ssh-window") {
+                if let Some(main) = app.get_webview_window("main") {
+                    main.hide()?;
+                }
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let args: Vec<_> = std::env::args().skip(2).collect();
+                    if let [user, slot] = args.as_slice() {
+                        if ssh_certificate::open_window(user, slot).is_ok() {
+                            while ssh_certificate::ssh_unlocked() {
+                                std::thread::sleep(Duration::from_secs(1));
+                            }
+                        }
+                    }
+                    handle.exit(0);
+                });
+                return Ok(());
             }
             tauri::async_runtime::spawn(session_renewal_loop(app.handle().clone()));
             Ok(())

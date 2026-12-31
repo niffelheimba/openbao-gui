@@ -25,11 +25,11 @@ internal static class SshEnrollment
         return null;
     }
 
-    private sealed class TouchNotice : Form
+    internal sealed class TouchNotice : Form
     {
         protected override bool ShowWithoutActivation => true;
 
-        public TouchNotice()
+        public TouchNotice(string? message = null)
         {
             Text = "Northlake · SSH certificate";
             StartPosition = FormStartPosition.Manual;
@@ -44,7 +44,7 @@ internal static class SshEnrollment
                 Dock = DockStyle.Fill,
                 Padding = new Padding(14),
                 Font = SystemFonts.MessageBoxFont,
-                Text = "Approving your SSH window. Tap the YubiKey if it flashes. If Windows Security opens, use only the smart-card PIN for this request."
+                Text = message ?? "Approving your SSH window. Tap the YubiKey if it flashes. If Windows Security opens, use only the smart-card PIN for this request."
             });
         }
     }
@@ -65,7 +65,7 @@ internal static class SshEnrollment
         return (request ?? throw new OperationCanceledException()).GetAwaiter().GetResult();
     }
 
-    public static int Request(X509Certificate2 leaf, string evidence, string endpoint, string output, bool background)
+    public static int Request(X509Certificate2 leaf, string evidence, string endpoint, string output, bool background, bool touchRequired = true)
     {
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0 ||
@@ -85,7 +85,7 @@ internal static class SshEnrollment
                 policy.GetValue("Endpoint", null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames) is not string approved ||
                 !String.Equals(approved, endpoint, StringComparison.Ordinal)) return 1;
         }
-        else if (MessageBox.Show($"Request an SSH user certificate from {uri.Authority} using the slot 9a client certificate? This shares device attestation, including the card serial number.",
+        else if (MessageBox.Show($"Request an SSH user certificate from {uri.Authority} using the selected PIV client certificate? This shares device attestation, including the card serial number.",
             "OpenBao · SSH enrollment", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
         try
@@ -101,7 +101,9 @@ internal static class SshEnrollment
             http.DefaultRequestHeaders.Add("X-PIV-Window", "fixed-5h");
             using var body = new StringContent(evidence, Encoding.UTF8, "application/json");
             body.Headers.ContentType!.CharSet = null;
-            using var response = SendWithTouchNotice(http, uri, body);
+            using var response = touchRequired
+                ? SendWithTouchNotice(http, uri, body)
+                : http.PostAsync(uri, body).GetAwaiter().GetResult();
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) return 31;
             if (response.StatusCode != System.Net.HttpStatusCode.OK) return 32;
             using var file = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);

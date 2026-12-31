@@ -17,14 +17,16 @@ internal sealed class TrayAgent
     private readonly SmartCardSigner signer;
     private readonly X509Certificate2 leaf;
     private readonly bool rsa;
+    private readonly bool touchRequired;
     private readonly HashSet<string> trustedHosts = new(StringComparer.Ordinal);
     private const int MaxPacket = 32768;
     internal const string PipeName = "northlake-piv-ssh-v1";
     [DllImport("kernel32.dll")]
     private static extern bool GetNamedPipeClientProcessId(SafePipeHandle handle, out uint processId);
 
-    internal TrayAgent(string wire, SmartCardSigner card, X509Certificate2 identity, long start)
+    internal TrayAgent(string wire, SmartCardSigner card, X509Certificate2 identity, long start, bool touchRequired)
     {
+        this.touchRequired = touchRequired;
         var fields = wire.Split(' ');
         if (fields.Length != 2 || fields[1].Length > 22000) throw new InvalidDataException();
         certificate = Convert.FromBase64String(fields[1]);
@@ -106,13 +108,33 @@ internal sealed class TrayAgent
         {
             case 11:
                 request.Done();
-                return [12, ..SshWire.Size(1), ..SshWire.Pack(certificate), ..SshWire.Text("Northlake PIV 9a")];
+                return [12, ..SshWire.Size(1), ..SshWire.Pack(certificate), ..SshWire.Text("Northlake PIV")];
             case 13 when canSign:
+            {
                 var (data, algorithm) = SshWire.UserAuth(request, certificate, principal, rsa,
                     host => trustedHosts.Contains("SHA256:" + Convert.ToBase64String(SHA256.HashData(host)).TrimEnd('=')));
-                var signature = Sign(data, algorithm);
+                byte[] signature;
+                if (!touchRequired)
+                {
+                    signature = Sign(data, algorithm);
+                }
+                else
+                {
+                    using var notice = new SshEnrollment.TouchNotice("SSH sign-in requested. If your YubiKey flashes, touch it now to finish connecting.");
+                    signature = [];
+                    Exception? failure = null;
+                    notice.Shown += async (_, _) =>
+                    {
+                        try { signature = await Task.Run(() => Sign(data, algorithm)); }
+                        catch (Exception ex) { failure = ex; }
+                        finally { notice.Close(); }
+                    };
+                    notice.ShowDialog();
+                    if (failure != null || signature.Length == 0) return [5];
+                }
                 if (!Active) return [5];
                 return [14, ..SshWire.Pack([..SshWire.Text(algorithm), ..SshWire.Pack(signature)])];
+            }
             default:
                 return [5];
         }

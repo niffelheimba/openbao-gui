@@ -148,6 +148,14 @@ func TestAttestedIssuance(t *testing.T) {
 		t.Fatal("unauthorized signing")
 	}
 	allowed = true
+	if _, _, err := app.authorize(identity, makeProof("9d", card, []byte{2, 1})); err != nil {
+		t.Fatal("matching 9d identity rejected", err)
+	}
+	for _, proof := range []evidence{makeProof("9d", generate(), []byte{2, 1}), makeProof("9d", card, []byte{1, 1})} {
+		if _, _, err := app.authorize(identity, proof); err == nil {
+			t.Fatal("accepted mismatched or PIN-free 9d")
+		}
+	}
 	response := request(good, true)
 	if response.Code != 200 || calls != 1 {
 		t.Fatalf("issue failed %d", response.Code)

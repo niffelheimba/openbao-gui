@@ -1,5 +1,9 @@
 # Kanidm and the Windows tray agent
 
+## VS Code connection prompt
+
+Use the matching client and issuer. Run scripts/Enable-PivSsh.ps1 with the reviewed hosts, principal and pins plus -PromptOnConnect -Slot 9d (or 9a for the current key). The opt-in Match exec hook can also prompt on configuration queries such as ssh -G. The legacy --ensure-ssh remains read-only. Use Windows OpenSSH. Allow time to enter a fresh PIN in the native PIV dialog. Cancel unexpected requests. A successful unlock starts a tray instance for up to five hours. Lock from that instance. Lock any live window for another slot before switching. Touch Never skips reminders. Cached touch still requires hardware interaction after the cache expires.
+
 ## Issuer upgrade
 
 Replace the old Users mapping with the [Kanidm section of the configuration](README.md). A read-only API token, group UUID and CA bundle are required. The earlier static mapping cannot authorize enrollment. Use a dedicated Kanidm administrator-managed group for SSH. Protect membership, login names and verified primary mail from self-service changes. Prevent Unix name collisions with other privileged accounts. Use an issuing CA whose PKI role enforces the email SAN.

@@ -37,6 +37,11 @@ try {
             } elseif ($result -notmatch '(?m)^pubkeyauthentication (false|no)\s*$' -or $result -match '9a-cert.pub') {throw 'Renewal failure did not block authentication'}
         }
     }
+    & $install @argsForPilot -PromptOnConnect -Slot 9d
+    $split = [IO.File]::ReadAllText($config)
+    if (!$split.Contains('--connect-ssh pilot 9d') -or !$split.Contains('9d-cert.pub') -or $split.Contains('9a-cert.pub') -or !$split.EndsWith($prior)) {
+        throw 'Slot selection or prompt hook missing'
+    }
     & $install -Remove
     if ([IO.File]::ReadAllText($config) -cne $prior){throw 'Rollback failed'}
     Write-Host 'Windows SSH hook checks passed'

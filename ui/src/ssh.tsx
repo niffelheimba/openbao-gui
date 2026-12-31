@@ -12,7 +12,7 @@ type Enrollment = {
   path: string | null;
 };
 
-export function SSHAccess({ value }: { value: string }) {
+export function SSHAccess({ value, slot }: { value: string; slot: string }) {
   const [message, setMessage] = useState("");
   const [record, setRecord] = useState<Enrollment | null>(null);
   const [pending, setPending] = useState(false);
@@ -32,13 +32,13 @@ export function SSHAccess({ value }: { value: string }) {
     setPending(true);
     setNotice(
       issue
-        ? "Enter your fresh PIN in the native YubiKey dialog. Touch the key when it flashes."
+        ? "Enter your fresh PIN in the native YubiKey dialog."
         : "Checking saved certificate…",
     );
     try {
       const reply: Enrollment = await window.__TAURI__.core.invoke(
         "ssh_certificate",
-        { key: value, issue },
+        { key: value, issue, slot },
       );
       setRecord(reply);
       if (issue) setUnlocked(true);
@@ -88,12 +88,12 @@ export function SSHAccess({ value }: { value: string }) {
   return (
     <article>
       <h2 className="flex items-center gap-2">
-        <KeyRound size={18} /> SSH access · Slot 9a
+        <KeyRound size={18} /> SSH access · Slot {slot}
       </h2>
       <section className="my-4 space-y-2 rounded-lg border p-4">
         <h3 className="font-semibold">SSH user certificate</h3>
         <p className="text-sm text-muted-foreground">
-          {unlocked ? "The tray agent is unlocked. Your card may still require a touch for new connections."
+          {unlocked ? "The tray agent is unlocked."
             : "Enter your PIV PIN in the desktop client to unlock SSH for up to five hours."}
           {" "}Lock from the tray at any time. The deadline never extends. Active connections remain open.
         </p>
@@ -198,7 +198,7 @@ function AgentTest({
     }
     setBusy(true);
     setNotice(
-      "Checking both hosts with the tray agent. Touch the key if it flashes. Cancel an unexpected PIN prompt.",
+      "Checking both hosts with the tray agent. Cancel an unexpected PIN prompt.",
     );
     try {
       const rows: Result[] = await window.__TAURI__.core.invoke(
@@ -277,8 +277,7 @@ function AgentTest({
         <section>
           <h3>How many PIN prompts did you see?</h3>
           <p>
-            Compare the PIN prompts across both machines. Count them separately from
-            hardware touches.
+            Count PIN entries across both machines.
           </p>
           <div className="flex flex-wrap gap-2">
             {["None", "One", "Two or more"].map((n) => (

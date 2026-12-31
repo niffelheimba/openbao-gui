@@ -190,9 +190,14 @@ fn run(user: String, hosts: Vec<String>, key: String, certificate: bool) -> AppR
     }
     let _guard = Guard;
     let inventory = crate::certificates::list_yubikey_certificates()?;
-    let value = inventory
-        .iter()
-        .find(|s| s.slot == "9a")
+    let value = inventory.iter().find(|s| {
+        matches!(s.slot.as_str(), "9a" | "9d") && s.ssh_public_key.as_deref() == Some(key.as_str())
+    });
+    let slot = value
+        .ok_or_else(|| invalid("Refresh the selected SSH key."))?
+        .slot
+        .as_str();
+    let value = value
         .and_then(|s| s.ssh_public_key.as_deref())
         .filter(|v| *v == key)
         .ok_or_else(|| invalid("Card changed. Refresh the YubiKey and verify its fingerprint."))?;
@@ -207,7 +212,7 @@ fn run(user: String, hosts: Vec<String>, key: String, certificate: bool) -> AppR
         "card.pub"
     });
     let selected = if certificate {
-        let line = std::fs::read_to_string(crate::ssh_certificate::installed()?)
+        let line = std::fs::read_to_string(crate::ssh_certificate::installed(slot)?)
             .map_err(|_| invalid("Request your SSH certificate first."))?;
         let (principal, _) = crate::ssh_certificate::checked(&line, value)?;
         if principal != user {

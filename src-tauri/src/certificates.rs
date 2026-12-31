@@ -350,7 +350,7 @@ pub(crate) fn piv_error(code: Option<i32>) -> &'static str {
         Some(30) => "Windows cannot access the card certificate. Check Current User > Personal and the smart-card driver.",
         Some(31) => "The issuer rejected the mTLS identity or card attestation. Check the enrollment policy.",
         Some(33) => "Enrollment timed out. Check the Windows PIN dialog and card touch.",
-        Some(37) => "Windows smart-card authentication failed. Touch immediately after the PIN and repeat while flashing. Check PIN attempts before retrying.",
+        Some(37) => "Windows smart-card authentication failed. Check PIN attempts before retrying.",
         Some(34) => "TLS authentication failed. Check the issuer trust chain and smart card.",
         Some(35) => "The enrollment connection failed. Check issuer reachability.",
         Some(36) => "Could not read the enrollment response or write the certificate.",
@@ -551,7 +551,7 @@ pub fn list_yubikey_certificates() -> AppResult<Vec<YubiKeySlotCertificate>> {
             let pem = std::fs::read_to_string(&cert_path).map_err(|_| {
                 AppError::Certificate("YubiKey certificate could not be read".into())
             })?;
-            if has_private_key && *slot == "9a" {
+            if has_private_key && matches!(*slot, "9a" | "9d") {
                 ssh_public_key = ssh_from_piv(&pem);
             }
             Some(personal_certificate_from_pem(&pem, has_private_key)?)

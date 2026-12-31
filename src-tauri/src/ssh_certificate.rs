@@ -164,9 +164,14 @@ pub fn checked(line: &str, key: &str) -> AppResult<(String, u64)> {
     verify(line, key, &settings()?.ca, now()?).ok_or_else(invalid)
 }
 
-pub fn installed() -> AppResult<std::path::PathBuf> {
+pub fn installed(slot: &str) -> AppResult<std::path::PathBuf> {
+    if !matches!(slot, "9a" | "9d") {
+        return Err(invalid());
+    }
     let home = std::env::var_os("USERPROFILE").ok_or(AppError::Internal)?;
-    Ok(Path::new(&home).join(".ssh").join("northlake-9a-cert.pub"))
+    Ok(Path::new(&home)
+        .join(".ssh")
+        .join(format!("northlake-{slot}-cert.pub")))
 }
 
 fn save(path: &Path, contents: &str) -> AppResult<()> {
@@ -180,8 +185,7 @@ fn save(path: &Path, contents: &str) -> AppResult<()> {
     Ok(())
 }
 
-// The SSH Match hook is read-only. Only the interactive desktop can start
-// an enrollment. The child's stdin is a private lifetime handle for the tray.
+// The signing child's stdin is a private lifetime handle for the tray.
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 
@@ -219,14 +223,14 @@ pub fn ssh_unlocked() -> bool {
 }
 
 impl DesktopAgent {
-    fn start(url: &str, output: &Path) -> AppResult<Self> {
+    fn start(slot: &str, url: &str, output: &Path) -> AppResult<Self> {
         use std::os::windows::process::CommandExt;
         let exe = std::env::current_exe()
             .map_err(|_| AppError::Internal)?
             .with_file_name("Northlake.Piv.exe");
         let mut agent = Self(
             Command::new(exe)
-                .args(["ssh", "9a", url, output.to_str().ok_or_else(invalid)?])
+                .args(["ssh", slot, url, output.to_str().ok_or_else(invalid)?])
                 .creation_flags(0x08000000)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -270,7 +274,7 @@ impl DesktopAgent {
         Ok(())
     }
 }
-fn enroll(key: String, issue: bool) -> AppResult<Status> {
+fn enroll(key: String, issue: bool, slot: &str, expected: Option<&str>) -> AppResult<Status> {
     let config = settings()?;
     let mut status = Status {
         enabled: false,
@@ -293,9 +297,9 @@ fn enroll(key: String, issue: bool) -> AppResult<Status> {
         return Err(invalid());
     }
     status.enabled = true;
-    let dest = installed()?;
+    let dest = installed(slot)?;
     let _lock = if issue {
-        Some(lock_destination(&dest)?)
+        Some(lock_destination(&dest, "northlake-9a.lock")?)
     } else {
         None
     };
@@ -311,13 +315,13 @@ fn enroll(key: String, issue: bool) -> AppResult<Status> {
         let card = list_yubikey_certificates()?;
         if !card
             .iter()
-            .any(|c| c.slot == "9a" && c.ssh_public_key.as_ref() == Some(&key))
+            .any(|c| c.slot == slot && c.ssh_public_key.as_ref() == Some(&key))
         {
             return Err(invalid());
         }
         dir = tempfile::tempdir().map_err(|_| AppError::Internal)?;
         let out = dir.path().join("signed.pub");
-        pending = Some(DesktopAgent::start(&config.endpoint, &out)?);
+        pending = Some(DesktopAgent::start(slot, &config.endpoint, &out)?);
         std::fs::read_to_string(out).map_err(|_| invalid())?
     } else {
         match std::fs::read_to_string(&dest) {
@@ -327,10 +331,13 @@ fn enroll(key: String, issue: bool) -> AppResult<Status> {
         }
     };
     let (user, end) = checked(&line, &key)?;
+    if expected.is_some_and(|name| name != user) {
+        return Err(invalid());
+    }
     if issue {
         std::fs::create_dir_all(dest.parent().ok_or(AppError::Internal)?)
             .map_err(|_| AppError::Internal)?;
-        save(&dest.with_file_name("northlake-9a.pub"), &key)?;
+        save(&public_path(&dest), &key)?;
         let encoded = line.split_whitespace().nth(1).ok_or_else(invalid)?;
         let wire = format!(
             "{} {encoded}",
@@ -349,7 +356,7 @@ fn enroll(key: String, issue: bool) -> AppResult<Status> {
 }
 
 // Serialize concurrent ssh.exe processes. A crashed process releases the Windows file handle.
-fn lock_destination(dest: &Path) -> AppResult<std::fs::File> {
+fn lock_destination(dest: &Path, name: &str) -> AppResult<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     let dir = dest.parent().ok_or(AppError::Internal)?;
     std::fs::create_dir_all(dir).map_err(|_| AppError::Internal)?;
@@ -361,7 +368,7 @@ fn lock_destination(dest: &Path) -> AppResult<std::fs::File> {
             .create(true)
             .truncate(false)
             .share_mode(0)
-            .open(dir.join("northlake-9a.lock"))
+            .open(dir.join(name))
         {
             Ok(file) => return Ok(file),
             Err(e) if e.raw_os_error() == Some(32) && start.elapsed().as_secs() < 100 => {
@@ -373,8 +380,16 @@ fn lock_destination(dest: &Path) -> AppResult<std::fs::File> {
 }
 
 // Clock-only preflight. It must never issue a replacement or ask for a PIN.
+fn public_path(dest: &Path) -> std::path::PathBuf {
+    let name = dest.file_name().unwrap_or_default().to_string_lossy();
+    dest.with_file_name(if name == "northlake-9d-cert.pub" {
+        "northlake-9d.pub"
+    } else {
+        "northlake-9a.pub"
+    })
+}
 fn fresh_for(dest: &Path, ca: &str, user: &str, current: u64) -> bool {
-    let public = dest.with_file_name("northlake-9a.pub");
+    let public = public_path(&dest);
     let Ok(key) = std::fs::read_to_string(public) else {
         return false;
     };
@@ -385,7 +400,62 @@ fn fresh_for(dest: &Path, ca: &str, user: &str, current: u64) -> bool {
 }
 
 // Windows OpenSSH Match exec hook. No host strings, shell input or PINs are passed here.
-pub fn ensure_ssh(user: &str) -> i32 {
+fn pipe_live() -> bool {
+    std::fs::read_dir(r"\\.\pipe\").ok().is_some_and(|items| {
+        items
+            .flatten()
+            .any(|f| f.file_name().eq_ignore_ascii_case("northlake-piv-ssh-v1"))
+    })
+}
+
+pub fn connect(user: &str, slot: &str) -> AppResult<i32> {
+    use std::os::windows::process::CommandExt;
+    let dest = installed(slot)?;
+    let code = ensure_ssh(user, slot);
+    if code != 1 || pipe_live() {
+        return Ok(code);
+    }
+    // VS Code can start more than one OpenSSH process for a single click.
+    let _guard = lock_destination(&dest, "northlake-connect.lock")?;
+    let code = ensure_ssh(user, slot);
+    if code != 1 || pipe_live() {
+        return Ok(code);
+    }
+    let mut child = Command::new(std::env::current_exe().map_err(|_| invalid())?)
+        .args(["--ssh-window", user, slot])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x08000000)
+        .spawn()
+        .map_err(|_| invalid())?;
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs() < 150 {
+        if child.try_wait().map_err(|_| invalid())?.is_some() {
+            return Ok(1);
+        }
+        if ensure_ssh(user, slot) == 0 {
+            return Ok(0);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    let _ = child.kill();
+    Ok(1)
+}
+
+pub fn open_window(user: &str, slot: &str) -> AppResult<()> {
+    let _guard = crate::CARD_WRITE.try_lock().map_err(|_| invalid())?;
+    let card = list_yubikey_certificates()?;
+    let key = card
+        .iter()
+        .find(|c| c.slot == slot)
+        .and_then(|c| c.ssh_public_key.clone())
+        .ok_or_else(invalid)?;
+    enroll(key, true, slot, Some(user))?;
+    Ok(())
+}
+
+pub fn ensure_ssh(user: &str, slot: &str) -> i32 {
     if user.is_empty()
         || user.len() > 63
         || user == "root"
@@ -395,27 +465,20 @@ pub fn ensure_ssh(user: &str) -> i32 {
     {
         return 2;
     }
-    if let (Ok(dest), Ok(cfg), Ok(current)) = (installed(), settings(), now()) {
-        if fresh_for(&dest, &cfg.ca, user, current)
-            && std::fs::read_dir(r"\\.\pipe\").ok().is_some_and(|items| {
-                items
-                    .flatten()
-                    .any(|f| f.file_name().eq_ignore_ascii_case("northlake-piv-ssh-v1"))
-            })
-        {
+    if let (Ok(dest), Ok(cfg), Ok(current)) = (installed(slot), settings(), now()) {
+        if fresh_for(&dest, &cfg.ca, user, current) && pipe_live() {
             return 0;
         }
     }
-    eprintln!("Unlock SSH in the desktop client with a fresh YubiKey PIN.");
     1
 }
 
 #[tauri::command]
-pub async fn ssh_certificate(key: String, issue: bool) -> AppResult<Status> {
+pub async fn ssh_certificate(key: String, issue: bool, slot: Option<String>) -> AppResult<Status> {
     let _guard = crate::CARD_WRITE.try_lock().map_err(|_| {
         AppError::Certificate("Card busy. Retry after the current operation.".into())
     })?;
-    tokio::task::spawn_blocking(move || enroll(key, issue))
+    tokio::task::spawn_blocking(move || enroll(key, issue, slot.as_deref().unwrap_or("9a"), None))
         .await
         .map_err(|_| AppError::Internal)?
 }
@@ -423,6 +486,18 @@ pub async fn ssh_certificate(key: String, issue: bool) -> AppResult<Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separate_slot_files_and_reject_unapproved_slots() {
+        for slot in ["9a", "9d"] {
+            let path = installed(slot).unwrap();
+            assert!(path.ends_with(format!("northlake-{slot}-cert.pub")));
+            assert!(public_path(&path).ends_with(format!("northlake-{slot}.pub")));
+        }
+        for slot in ["9c", "9e", "../9a", ""] {
+            assert!(installed(slot).is_err());
+        }
+    }
 
     #[test]
     fn verify_go_issuer_fixture() {

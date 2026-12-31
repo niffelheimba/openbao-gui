@@ -65,7 +65,7 @@ internal static class Program
             {
                 case "ssh":
 
-                    if (slot != 0x9a || args.Length != 4 || !Console.IsInputRedirected || !Console.IsOutputRedirected) return 1;
+                    if (slot is not (0x9a or 0x9d) || args.Length != 4 || !Console.IsInputRedirected || !Console.IsOutputRedirected) return 1;
                     using (var statement = session.CreateAttestationStatement(slot))
                     using (var deviceCert = session.GetAttestationCertificate())
                     using (var leaf = session.GetCertificate(slot))
@@ -76,6 +76,7 @@ internal static class Program
                         });
                         // Always send a VERIFY with user-entered bytes, even when
                         // the card would otherwise permit a cached PIN session.
+                        var touchRequired = session.GetMetadata(slot).TouchPolicy != PivTouchPolicy.Never;
                         using var sshKey = SmartCardSigner.Open(leaf);
                         if (!Prompt(false, bytes => {
                             var command = new VerifyPinCommand(bytes);
@@ -94,7 +95,7 @@ internal static class Program
                             return false;
                         }, true)) return failure == 0 ? 13 : failure;
                         var approved = Environment.TickCount64;
-                        var result = SshEnrollment.Request(leaf, evidence, args[2], args[3], true);
+                        var result = SshEnrollment.Request(leaf, evidence, args[2], args[3], true, touchRequired);
                         if (result != 0) return result;
                         guard.ReleaseMutex();
                         using var output = new StreamWriter(Console.OpenStandardOutput(), Encoding.ASCII) { AutoFlush=true };
@@ -103,7 +104,7 @@ internal static class Program
                         // The desktop verifies CA, key, validity and principal first.
                         var wire = input.ReadLine();
                         if (wire == null || !File.ReadAllText(args[3]).Trim().StartsWith(wire, StringComparison.Ordinal)) return 6;
-                        return new TrayAgent(wire, sshKey, leaf, approved).Run(input,output).GetAwaiter().GetResult();
+                        return new TrayAgent(wire, sshKey, leaf, approved, touchRequired).Run(input,output).GetAwaiter().GetResult();
                     }
                 case "csr":
                     var metadata = session.Connection.SendCommand(new GetMetadataCommand(slot));

@@ -54,7 +54,8 @@ func (i issuer) authorize(client *x509.Certificate, proof evidence) (string, ssh
 	}
 	statement, err := x509.ParseCertificate(proof.Statement)
 	if err != nil || !bytes.Equal(statement.RawIssuer, device.RawSubject) ||
-		!strings.EqualFold(statement.Subject.CommonName, "YubiKey PIV Attestation 9a") ||
+		(!strings.EqualFold(statement.Subject.CommonName, "YubiKey PIV Attestation 9a") &&
+			!strings.EqualFold(statement.Subject.CommonName, "YubiKey PIV Attestation 9d")) ||
 		!bytes.Equal(client.RawSubjectPublicKeyInfo, statement.RawSubjectPublicKeyInfo) {
 		return "", nil, denied
 	}

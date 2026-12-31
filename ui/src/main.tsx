@@ -134,7 +134,8 @@ function App() {
   const { status, roots, personal, card, index, errors } = state;
   const session = status.session;
   const helpers = inventory(status, index);
-  const sshSlot = card.find((s) => s.slot === "9a");
+  const [sshChoice, setSshChoice] = useState("9a");
+  const sshSlot = card.find((s) => s.slot === sshChoice);
   const ssh = sshSlot?.sshPublicKey;
   const profiles = status.profiles || [];
   const chosen = card.find((s) => s.slot === slot);
@@ -497,7 +498,7 @@ function App() {
               </div>
               {slot === "9a" && chosen?.hasPrivateKey && (
                 <p className="text-sm text-muted-foreground">
-                  Slot 9a also supplies SSH. Renewing with the same key preserves its fingerprint.
+                  SSH can also use slot 9a. Renewing with the same key preserves its fingerprint.
                   For a separate browser identity, choose Windows or an unused compatible slot.
                 </p>
               )}
@@ -617,8 +618,19 @@ function App() {
         {page === "SSH" && (
           <Section
             title="SSH access"
-            detail="YubiKey required · PIV authentication slot 9a. One approval covers both pilot hosts."
+            detail="Choose the slot configured for your SSH hosts. One approval covers both pilot hosts."
           >
+            <div className="flex gap-2">
+              {["9a", "9d"].map(id => (
+                <Button key={id} variant={sshChoice === id ? "default" : "outline"}
+                  aria-pressed={sshChoice === id} onClick={() => setSshChoice(id)}>
+                  {id === "9a" ? "9a · Authentication" : "9d · Separate SSH key"}
+                </Button>
+              ))}
+            </div>
+            {sshChoice === "9d" && <p className="text-sm text-muted-foreground">
+              Use a dedicated issuer client certificate in 9d. Check that the slot is empty before creating a key. Leave 9a in place for web sign-in.
+            </p>}
             {errors[2] ||
               (ssh ? (
                 <>
@@ -627,12 +639,12 @@ function App() {
                     {sshSlot?.touchPolicy?.toLowerCase() === "cached" && " Touch is cached for 15 seconds."}
                     {" "}New-key defaults never change existing keys.
                   </p>
-                  <SSHAccess key={ssh} value={ssh} />
+                  <SSHAccess key={ssh} value={ssh} slot={sshChoice} />
                 </>
               ) : (
                 <p>
-                  Insert a YubiKey with a P-256 or RSA-2048 authentication certificate in 9a
-                  and refresh. Go to mTLS → YubiKey PIV to enroll slot 9a.
+                  Insert a YubiKey with a P-256 or RSA-2048 authentication certificate in {sshChoice}
+                  and refresh. Go to mTLS → YubiKey PIV to enroll slot {sshChoice}.
                 </p>
               ))}
           </Section>
