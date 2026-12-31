@@ -28,8 +28,14 @@ internal static class WindowsSmartCardPrompt
     {
         const int NoSave = 0x2, RequireSmartCard = 0x100;
         const int Cancelled = 1223, CertificateCredential = 1;
+        using var owner = new SshEnrollment.TouchNotice(
+            $"SSH is waiting for approval. Select the YubiKey certificate for slot {slot:X2} in the Windows smart-card dialog.");
+        owner.Text = "OpenBao · SSH unlock";
+        owner.ShowInTaskbar = true;
+        owner.Show();
         var info = new Info {
             Size = Marshal.SizeOf<Info>(),
+            Parent = owner.Handle,
             Caption = "OpenBao SSH unlock",
             Message = $"Select the YubiKey certificate for slot {slot:X2} and enter its smart-card PIN to approve SSH."
         };

@@ -75,11 +75,20 @@ internal static class Program
                 case "ssh":
 
                     if (slot is not (0x9a or 0x9d) || args.Length != 4 || !Console.IsInputRedirected || !Console.IsOutputRedirected) return 1;
+                    using (var input = new StreamReader(Console.OpenStandardInput(), Encoding.ASCII))
                     using (var statement = session.CreateAttestationStatement(slot))
                     using (var deviceCert = session.GetAttestationCertificate())
                     using (var leaf = session.GetCertificate(slot))
                     {
                         if (!statement.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(leaf.PublicKey.ExportSubjectPublicKeyInfo())) return 6;
+                        // The tray only sends this line after issuance. An
+                        // earlier EOF means the approval attempt ended.
+                        var authorizedWire = Task.Run(() =>
+                        {
+                            var line = input.ReadLine();
+                            if (line is null) Environment.Exit(2);
+                            return line;
+                        });
                         var evidence = System.Text.Json.JsonSerializer.Serialize(new {
                             Statement = statement.RawData, Device = deviceCert.RawData
                         });
@@ -135,10 +144,9 @@ internal static class Program
                         if (result != 0) return result;
                         guard.ReleaseMutex();
                         using var output = new StreamWriter(Console.OpenStandardOutput(), Encoding.ASCII) { AutoFlush=true };
-                        using var input = new StreamReader(Console.OpenStandardInput(), Encoding.ASCII);
                         output.WriteLine("issued");
                         // The desktop verifies CA, key, validity and principal first.
-                        var wire = input.ReadLine();
+                        var wire = authorizedWire.GetAwaiter().GetResult();
                         if (wire == null || !File.ReadAllText(args[3]).Trim().StartsWith(wire, StringComparison.Ordinal)) return 6;
                         return new TrayAgent(wire, sshKey, leaf, approved, touchRequired).Run(input,output).GetAwaiter().GetResult();
                     }
