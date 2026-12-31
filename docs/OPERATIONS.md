@@ -51,12 +51,14 @@ hosts** to back up and update the existing OpenBao-managed block; it preserves
 aliases and host pins. Renew from the same SSH tab to reuse a key already
 certified by the dedicated CA.
 
-SSH unlock requests the Windows smart-card credential dialog first. It checks
-the returned certificate against the selected Windows identity and still
-verifies a fresh PIN directly on the card. If Windows cannot offer the dialog,
-OpenBao asks before using its own PIN field. Cancel or selecting a different
-certificate will not authorize the approval window. Test both the Windows
-prompt and cached-PIN behavior on the hardware before rollout.
+From v0.3.7, SSH unlock opens the Windows smart-card provider for the already
+selected slot and asks it to sign a random local approval challenge. The
+provider owns any PIN UI; the app verifies the result against the selected
+certificate. There is no Windows sign-in certificate picker. If the provider
+can already sign silently with a cached PIN, OpenBao requires a fresh PIN
+through its local prompt after explicit consent. Cancelling never opens an
+approval window. Test both the Windows prompt and cached-PIN behavior on
+hardware before rollout.
 
 If the card is lost, revoke the certificate through your issuer and remove its SSH public key from Kanidm separately. Check propagation on enrolled hosts and close existing sessions. Keep a spare enrolled card and an independent administrator access path. Back up deployment configuration, public roots, serials and verified installer hashes. Replace lost non-exportable keys by re-enrolling.
 

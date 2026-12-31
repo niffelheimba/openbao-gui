@@ -92,8 +92,6 @@ internal static class Program
                         var evidence = System.Text.Json.JsonSerializer.Serialize(new {
                             Statement = statement.RawData, Device = deviceCert.RawData
                         });
-                        // Always send a VERIFY with user-entered bytes, even when
-                        // the card would otherwise permit a cached PIN session.
                         var touchRequired = session.GetMetadata(slot).TouchPolicy != PivTouchPolicy.Never;
                         session.Dispose();
                         SmartCardSigner hardwareSigner;
@@ -127,17 +125,24 @@ internal static class Program
                             };
                             return false;
                         }
-                        switch (WindowsSmartCardPrompt.Read(slot, sshKey.CertificateThumbprint, VerifySshPin))
+                        try
                         {
-                            case WindowsSmartCardPrompt.Result.Cancelled: return 2;
-                            case WindowsSmartCardPrompt.Result.Rejected: return failure == 0 ? 13 : failure;
-                            case WindowsSmartCardPrompt.Result.WrongCertificate: return 43;
-                            case WindowsSmartCardPrompt.Result.Unavailable:
-                                if (MessageBox.Show("Windows could not offer the smart-card credential prompt. Use OpenBao's local PIN prompt for this approval?",
+                            if (!sshKey.ApproveWithWindows(leaf, slot))
+                            {
+                                if (MessageBox.Show("Windows can already use this key without a new PIN. Use OpenBao's local PIN prompt to confirm a fresh SSH approval?",
                                     "OpenBao · SSH unlock", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                                     MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
                                 if (!Prompt(false, VerifySshPin, true)) return failure == 0 ? 13 : failure;
-                                break;
+                            }
+                        }
+                        catch (CryptographicException ex)
+                        {
+                            return unchecked((uint)ex.HResult) switch
+                            {
+                                0x80090036 or 0x8010006e or 0x800704c7 => 2,
+                                0x80090033 => 13,
+                                _ => DeviceFailure(ex, 43)
+                            };
                         }
                         var approved = Environment.TickCount64;
                         var result = SshEnrollment.Request(leaf, evidence, args[2], args[3], true, touchRequired);

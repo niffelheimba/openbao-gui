@@ -185,6 +185,17 @@ fresh PIN, and offers the old local field only with confirmation when Windows
 reports its prompt unavailable. Provider popup, enrollment and SSH sign-in
 remain hardware acceptance steps; synthetic tests do not exercise the UI API.
 
+### v0.3.7: provider-owned PIN prompt
+
+The legacy Windows credential picker showed “Error reading smart card” on the
+pilot desktop even though Windows CNG can open the linked 9d key. A local
+silent CNG signing probe with that exact key returned `NTE_SILENT_CONTEXT`.
+SSH unlock now uses an interactive local approval signature with that hardware
+key, which delegates PIN entry to the Windows smart-card provider, rather
+than asking Windows to enumerate sign-in credentials. Any silent success
+requires explicit consent to the direct PIN fallback. Subsequent agent signing
+is still silent. Live interactive verification remains pending.
+
 ## Suggested pickup for the primary chat
 
 1. Review the three code commits (small; the bundle diff is a single line).

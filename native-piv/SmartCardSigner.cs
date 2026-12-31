@@ -9,13 +9,12 @@ internal sealed class SmartCardSigner : IDisposable
 {
     private readonly AsymmetricAlgorithm signer;
     private readonly CngKey key;
-    internal byte[] CertificateThumbprint { get; }
+    private const int Silent = 0x40;
 
-    private SmartCardSigner(AsymmetricAlgorithm privateKey, CngKey handle, byte[] certificateThumbprint)
+    private SmartCardSigner(AsymmetricAlgorithm privateKey, CngKey handle)
     {
         signer = privateKey;
         key = handle;
-        CertificateThumbprint = certificateThumbprint;
     }
     internal static SmartCardSigner Open(X509Certificate2 leaf)
     {
@@ -34,13 +33,15 @@ internal sealed class SmartCardSigner : IDisposable
             if (k.Provider?.Provider != "Microsoft Smart Card Key Storage Provider" || k.IsEphemeral ||
                 !provider.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(leaf.PublicKey.ExportSubjectPublicKeyInfo()))
                 throw new InvalidDataException();
-            return new SmartCardSigner(provider, k, identity.GetCertHash());
+            return new SmartCardSigner(provider, k);
         }
         catch { provider.Dispose(); throw; }
     }
 
     [DllImport("ncrypt.dll",CharSet=CharSet.Unicode)]
     private static extern int NCryptSetProperty(SafeNCryptKeyHandle key,string name,byte[] buffer,int size,int flags);
+    [DllImport("ncrypt.dll", CharSet = CharSet.Unicode, EntryPoint = "NCryptSetProperty")]
+    private static extern int SetWindowHandle(SafeNCryptKeyHandle key, string name, ref IntPtr window, int size, int flags);
     [DllImport("ncrypt.dll",CharSet=CharSet.Unicode)]
     private static extern int NCryptSignHash(SafeNCryptKeyHandle key,IntPtr padding,byte[] hash,
         int length,byte[] signature,int size,out int written,int flags);
@@ -60,11 +61,55 @@ internal sealed class SmartCardSigner : IDisposable
         finally { CryptographicOperations.ZeroMemory(unicode); }
     }
 
-    internal byte[] Sign(byte[] digest)
+    internal bool ApproveWithWindows(X509Certificate2 leaf, byte slot)
     {
-        // Never silently fall back to software or collect another PIN on
-        // an SSH request. A lost card context requires an explicit unlock.
-        const int Silent=0x40, Pkcs1=2;
+        const int SilentContext = unchecked((int)0x80090022);
+        const int CardNotAuthenticated = unchecked((int)0x8010006f);
+        var challenge = SHA256.HashData([.."OpenBao SSH approval proof v1"u8, ..RandomNumberGenerator.GetBytes(32)]);
+        using var notice = new SshEnrollment.TouchNotice(
+            $"Approve the Windows smart-card prompt for YubiKey slot {slot:X2}. Touch the key if it flashes.");
+        notice.Text = "OpenBao · SSH unlock";
+        notice.ShowInTaskbar = true;
+        notice.Show();
+        try
+        {
+            // A successful silent signature may be using a cached PIN. It
+            // cannot approve a new window; require the direct PIN check then.
+            Sign(challenge, Silent);
+            return false;
+        }
+        catch (CryptographicException error) when (error.HResult is SilentContext or CardNotAuthenticated)
+        {
+            // The selected Windows hardware provider requires interaction.
+        }
+        using var handle = key.Handle;
+        IntPtr window = notice.Handle;
+        int status = SetWindowHandle(handle, "HWND Handle", ref window, IntPtr.Size, 0);
+        if (status != 0) throw new CryptographicException(status);
+        try
+        {
+            var signature = Sign(challenge, 0);
+            using var rsa = leaf.GetRSAPublicKey();
+            using var ec = leaf.GetECDsaPublicKey();
+            var verified = rsa?.VerifyHash(challenge, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                ?? ec?.VerifyHash(challenge, signature, DSASignatureFormat.Rfc3279DerSequence)
+                ?? false;
+            if (!verified) throw new InvalidDataException();
+            return true;
+        }
+        finally
+        {
+            window = IntPtr.Zero;
+            SetWindowHandle(handle, "HWND Handle", ref window, IntPtr.Size, 0);
+        }
+    }
+
+    // Agent signing never opens a credential UI.
+    internal byte[] Sign(byte[] digest) => Sign(digest, Silent);
+
+    private byte[] Sign(byte[] digest, int flags)
+    {
+        const int Pkcs1=2;
         bool rsa=signer is RSA;
         IntPtr name=IntPtr.Zero, padding=IntPtr.Zero;
         try
@@ -78,8 +123,9 @@ internal sealed class SmartCardSigner : IDisposable
             using var handle=key.Handle;
             byte[] result=new byte[rsa ? signer.KeySize/8 : 64];
             var error=NCryptSignHash(handle,padding,digest,digest.Length,result,result.Length,
-                out int written,Silent | (rsa ? Pkcs1 : 0));
-            if(error!=0 || written!=result.Length) throw new CryptographicException(error);
+                out int written,flags | (rsa ? Pkcs1 : 0));
+            if(error!=0) throw new CryptographicException(error);
+            if(written!=result.Length) throw new InvalidDataException();
             if(rsa) return result;
             var writer=new System.Formats.Asn1.AsnWriter(System.Formats.Asn1.AsnEncodingRules.DER);
             static ReadOnlySpan<byte> Trim(ReadOnlySpan<byte> value) {

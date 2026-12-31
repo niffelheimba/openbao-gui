@@ -414,7 +414,7 @@ pub(crate) fn piv_error(code: Option<i32>) -> &'static str {
         Some(35) => "The connection to the SSH issuer failed or closed before enrollment. Check issuer reachability and that the selected PIV slot has a client certificate from the issuer's accepted client CA.",
         Some(36) => "Could not read the enrollment response or write the certificate.",
         Some(42) => "Windows could not link the card certificate to its smart-card key. Refresh Inventory. If the slot has its certificate, reinsert the YubiKey and use Link certificate to Windows on the SSH tab.",
-        Some(43) => "Windows did not return the selected YubiKey certificate and PIN. Choose the certificate for the configured slot and retry.",
+        Some(43) => "Windows could not approve the selected smart-card key. Check the Windows PIN prompt, YubiKey touch and smart-card driver, then try again.",
         Some(32) => "The issuer or SSH signer is unavailable. Check HTTPS trust, PIN approval and the signing role.",
         Some(8) => "Another PIV operation is active. Finish it before continuing.",
         Some(9) => "Multiple YubiKeys detected. Leave only the intended card connected.",
