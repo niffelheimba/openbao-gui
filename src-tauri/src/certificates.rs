@@ -367,13 +367,24 @@ pub fn import_yubikey_certificate(
     Ok(metadata)
 }
 
-pub fn delete_yubikey_certificate(request: &YubiKeyRequest, serial: &str) -> AppResult<()> {
+pub fn delete_yubikey_certificate(
+    request: &YubiKeyRequest,
+    serial: &str,
+    thumbprint: Option<&str>,
+) -> AppResult<()> {
     validate_yubikey_request(request)?;
     let serial = serial.replace(':', "");
     if serial.is_empty() || !serial.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(AppError::Certificate("Invalid PIV serial".into()));
     }
-    native_piv(&["delete", &request.slot, &serial])
+    let mut args = vec!["delete", &request.slot, &serial];
+    if let Some(thumbprint) = thumbprint {
+        if thumbprint.len() != 40 || !thumbprint.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(AppError::Certificate("Invalid PIV thumbprint".into()));
+        }
+        args.push(thumbprint);
+    }
+    native_piv(&args)
 }
 
 #[cfg(windows)]

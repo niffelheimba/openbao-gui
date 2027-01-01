@@ -38,56 +38,28 @@ internal sealed class SmartCardSigner : IDisposable
         catch { provider.Dispose(); throw; }
     }
 
-    [DllImport("ncrypt.dll",CharSet=CharSet.Unicode)]
-    private static extern int NCryptSetProperty(SafeNCryptKeyHandle key,string name,byte[] buffer,int size,int flags);
     [DllImport("ncrypt.dll", CharSet = CharSet.Unicode, EntryPoint = "NCryptSetProperty")]
     private static extern int SetWindowHandle(SafeNCryptKeyHandle key, string name, ref IntPtr window, int size, int flags);
     [DllImport("ncrypt.dll",CharSet=CharSet.Unicode)]
     private static extern int NCryptSignHash(SafeNCryptKeyHandle key,IntPtr padding,byte[] hash,
         int length,byte[] signature,int size,out int written,int flags);
 
-    internal void Authorize(byte[] verified)
+    internal void ApproveWithWindows(X509Certificate2 leaf, byte slot)
     {
-        if (verified.Length is < 6 or > 8 || verified.Any(v=>v < 0x30 || v > 0x39))
-            throw new InvalidDataException();
-        var unicode = new byte[(verified.Length+1)*2];
-        try
-        {
-            for (int i=0;i<verified.Length;i++) unicode[2*i]=verified[i];
-            using var handle=key.Handle;
-            var error = NCryptSetProperty(handle,"SmartCardPin",unicode,unicode.Length,0);
-            if (error!=0) throw new CryptographicException(error);
-        }
-        finally { CryptographicOperations.ZeroMemory(unicode); }
-    }
-
-    internal bool ApproveWithWindows(X509Certificate2 leaf, byte slot)
-    {
-        const int SilentContext = unchecked((int)0x80090022);
-        const int CardNotAuthenticated = unchecked((int)0x8010006f);
         var challenge = SHA256.HashData([.."OpenBao SSH approval proof v1"u8, ..RandomNumberGenerator.GetBytes(32)]);
         using var notice = new SshEnrollment.TouchNotice(
-            $"Approve the Windows smart-card prompt for YubiKey slot {slot:X2}. Touch the key if it flashes.");
+            $"Approve slot {slot:X2} in Windows Security. Enter the PIN first, then touch the key if it flashes.");
         notice.Text = "OpenBao · SSH unlock";
         notice.ShowInTaskbar = true;
         notice.Show();
-        try
-        {
-            // A successful silent signature may be using a cached PIN. It
-            // cannot approve a new window; require the direct PIN check then.
-            Sign(challenge, Silent);
-            return false;
-        }
-        catch (CryptographicException error) when (error.HResult is SilentContext or CardNotAuthenticated)
-        {
-            // The selected Windows hardware provider requires interaction.
-        }
         using var handle = key.Handle;
         IntPtr window = notice.Handle;
         int status = SetWindowHandle(handle, "HWND Handle", ref window, IntPtr.Size, 0);
         if (status != 0) throw new CryptographicException(status);
         try
         {
+            // This is the first private-key operation in the fresh helper.
+            // A silent preflight signature can start a touch before the PIN UI.
             var signature = Sign(challenge, 0);
             using var rsa = leaf.GetRSAPublicKey();
             using var ec = leaf.GetECDsaPublicKey();
@@ -95,7 +67,6 @@ internal sealed class SmartCardSigner : IDisposable
                 ?? ec?.VerifyHash(challenge, signature, DSASignatureFormat.Rfc3279DerSequence)
                 ?? false;
             if (!verified) throw new InvalidDataException();
-            return true;
         }
         finally
         {

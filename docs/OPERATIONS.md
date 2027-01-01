@@ -51,14 +51,21 @@ hosts** to back up and update the existing OpenBao-managed block; it preserves
 aliases and host pins. Renew from the same SSH tab to reuse a key already
 certified by the dedicated CA.
 
-From v0.3.7, SSH unlock opens the Windows smart-card provider for the already
-selected slot and asks it to sign a random local approval challenge. The
-provider owns any PIN UI; the app verifies the result against the selected
-certificate. There is no Windows sign-in certificate picker. If the provider
-can already sign silently with a cached PIN, OpenBao requires a fresh PIN
-through its local prompt after explicit consent. Cancelling never opens an
-approval window. Test both the Windows prompt and cached-PIN behavior on
-hardware before rollout.
+SSH unlock opens the Windows smart-card provider for the selected slot and
+requests one interactive local approval signature in a fresh helper process.
+The provider owns PIN entry and caching; OpenBao verifies the result against
+the selected certificate. There is no preliminary silent signature or OpenBao
+SSH PIN fallback. Cancelling never opens an approval window. Provisioning and
+management operations that use the YubiKey SDK still use its local PIN or
+management-key dialog.
+
+New desktop mTLS and dedicated SSH keys default to PIN Once and Touch Never.
+Dedicated SSH supports Never, Cached and Always for touch; its issuer requires
+PIN Once. Cached is fixed at 15 seconds by YubiKey firmware. With Always,
+certificate requests, TLS and SSH authentication can involve separate hardware
+signatures and touches. A certificate renewal does not change the key's policies.
+For a slot 9d certificate, card-only removal is separate from server revocation
+and leaves the private key and any Windows certificate copy in place.
 
 If the card is lost, revoke the certificate through your issuer and remove its SSH public key from Kanidm separately. Check propagation on enrolled hosts and close existing sessions. Keep a spare enrolled card and an independent administrator access path. Back up deployment configuration, public roots, serials and verified installer hashes. Replace lost non-exportable keys by re-enrolling.
 

@@ -757,6 +757,9 @@ struct RemoveYubiKeyCertificateRequest {
     slot: String,
     serial_number: String,
     pki_mount: Option<String>,
+    thumbprint: Option<String>,
+    #[serde(default = "default_true")]
+    revoke: bool,
 }
 
 #[tauri::command]
@@ -767,16 +770,22 @@ async fn remove_yubikey_certificate(
     let _guard = CARD_WRITE
         .try_lock()
         .map_err(|_| AppError::Certificate("A card operation is already in progress.".into()))?;
-    let pki_mount = infer_certificate_pki_mount(&state.config, request.pki_mount.as_deref())?;
-    let token = with_active_session(&state, |session| {
-        Ok(SecretString::from(session.token.expose_secret().to_owned()))
-    })
-    .await?;
     let serial_number = certificates::normalize_certificate_serial(&request.serial_number);
-    state
-        .api
-        .revoke_certificate(&token, &pki_mount, &serial_number)
+    if request.revoke {
+        let pki_mount = infer_certificate_pki_mount(&state.config, request.pki_mount.as_deref())?;
+        let token = with_active_session(&state, |session| {
+            Ok(SecretString::from(session.token.expose_secret().to_owned()))
+        })
         .await?;
+        state
+            .api
+            .revoke_certificate(&token, &pki_mount, &serial_number)
+            .await?;
+    } else if request.slot != "9d" || request.thumbprint.is_none() {
+        return Err(AppError::Certificate(
+            "Card-only certificate removal requires the current slot 9d certificate.".into(),
+        ));
+    }
     let yubikey_request = YubiKeyRequest {
         slot: request.slot,
         algorithm: "rsa2048".into(),
@@ -784,7 +793,11 @@ async fn remove_yubikey_certificate(
         touch_policy: "cached".into(),
     };
     tokio::task::spawn_blocking(move || {
-        certificates::delete_yubikey_certificate(&yubikey_request, &serial_number)
+        certificates::delete_yubikey_certificate(
+            &yubikey_request,
+            &serial_number,
+            request.thumbprint.as_deref(),
+        )
     })
     .await
     .map_err(|_| AppError::Internal)?

@@ -101,39 +101,9 @@ internal static class Program
                             return DeviceFailure(ex, 30);
                         }
                         using var sshKey = hardwareSigner;
-                        bool VerifySshPin(byte[] bytes)
-                        {
-                            using var approval = new PivSession(device);
-                            if (approval.GetMetadata(slot).PublicKeyParameters is not { } selected ||
-                                !selected.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(leaf.PublicKey.ExportSubjectPublicKeyInfo()))
-                            {
-                                failure = 6;
-                                return false;
-                            }
-                            var command = new VerifyPinCommand(bytes);
-                            var result = approval.Connection.SendCommand(command);
-                            if ((ushort)result.StatusWord == 0x9000)
-                            {
-                                // Only pass an already accepted PIN to the matching hardware KSP.
-                                // The agent never keeps a PIN or supplies one to SSH clients.
-                                approval.Dispose();
-                                sshKey.Authorize(bytes);
-                                return true;
-                            }
-                            failure = (ushort)result.StatusWord switch {
-                                0x6983 or 0x63c0 => 10, 0x63c1 => 19, 0x63c2 => 20, _ => 13
-                            };
-                            return false;
-                        }
                         try
                         {
-                            if (!sshKey.ApproveWithWindows(leaf, slot))
-                            {
-                                if (MessageBox.Show("Windows can already use this key without a new PIN. Use OpenBao's local PIN prompt to confirm a fresh SSH approval?",
-                                    "OpenBao · SSH unlock", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                                    MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
-                                if (!Prompt(false, VerifySshPin, true)) return failure == 0 ? 13 : failure;
-                            }
+                            sshKey.ApproveWithWindows(leaf, slot);
                         }
                         catch (CryptographicException ex)
                         {
@@ -156,6 +126,7 @@ internal static class Program
                         return new TrayAgent(wire, sshKey, leaf, approved, touchRequired).Run(input,output).GetAwaiter().GetResult();
                     }
                 case "csr":
+                {
                     var metadata = session.Connection.SendCommand(new GetMetadataCommand(slot));
                     var present = (ushort)metadata.StatusWord == 0x9000;
                     if (!present && (ushort)metadata.StatusWord != 0x6a88) return 5;
@@ -187,6 +158,15 @@ internal static class Program
                         } catch (ArgumentException) { return failure == 0 ? 14 : failure; }
                     }
                     failure = 0;
+                    var policies = session.GetMetadata(slot);
+                    bool requiresTouch = policies.TouchPolicy is PivTouchPolicy.Cached or PivTouchPolicy.Always;
+                    if (requiresTouch && (policies.PinPolicy is PivPinPolicy.Once or PivPinPolicy.Always))
+                        session.VerifyPin();
+                    using var csrTouch = requiresTouch
+                        ? new SshEnrollment.TouchNotice($"Touch the YubiKey when it flashes to sign the certificate request for slot {slot:X2}.")
+                        : null;
+                    csrTouch?.Show();
+                    csrTouch?.Update();
                     var signer = new CardSigner(session, slot, key);
                     var name = new X500DistinguishedNameBuilder();
                     name.AddCommonName(args[6]);
@@ -196,6 +176,7 @@ internal static class Program
                     CertificateRequest.LoadSigningRequestPem(csr, hashAlgorithm);
                     using (var stream = new FileStream(args[7], FileMode.CreateNew, FileAccess.Write, FileShare.None)) stream.Write(Encoding.ASCII.GetBytes(csr));
                     break;
+                }
                 case "import":
                     using (var cert = X509Certificate2.CreateFromPem(File.ReadAllText(args[2])))
                     {
@@ -224,6 +205,7 @@ internal static class Program
                     using (var current = session.GetCertificate(slot))
                     {
                         if (!String.Equals(current.SerialNumber.TrimStart('0'), args[2].TrimStart('0'), StringComparison.OrdinalIgnoreCase)) return 6;
+                        if (args.Length == 4 && !String.Equals(current.Thumbprint, args[3], StringComparison.OrdinalIgnoreCase)) return 6;
                         if (MessageBox.Show($"Remove certificate {current.SerialNumber} from slot {args[1]}? The private key stays on the card.", "OpenBao · Remove certificate", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
                         AuthorizeWrite(session);
                         var tag = slot switch { 0x9a => PivDataTag.Authentication, 0x9c => PivDataTag.Signature, 0x9d => PivDataTag.KeyManagement, _ => PivDataTag.CardAuthentication };
@@ -330,13 +312,13 @@ internal static class Program
         }
         bool admin = data.Request == KeyEntryRequest.AuthenticatePivManagementKey;
         if (!admin && data.Request != KeyEntryRequest.VerifyPivPin) return false;
-        return Prompt(admin, value => { data.SubmitValue(value); return true; }, false);
+        return Prompt(admin, value => data.SubmitValue(value));
     }
 
-    static bool Prompt(bool admin, Func<byte[],bool> verify, bool ssh)
+    static bool Prompt(bool admin, Action<byte[]> submit)
     {
         using var dialog = new Form { Text = "OpenBao · YubiKey PIV", StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(420, 155), TopMost = true, AutoScaleMode = AutoScaleMode.Dpi };
-        var label = new Label { Text = ssh ? "Unlock SSH for 5 hours with your PIV PIN." : admin ? "Management key (hex). Cancel if unsure." : "Enter your PIV PIN. Cancel to stop.", AutoSize = true, Left = 16, Top = 16 };
+        var label = new Label { Text = admin ? "Management key (hex). Cancel if unsure." : "Enter your PIV PIN. Cancel to stop.", AutoSize = true, Left = 16, Top = 16 };
         var input = new TextBox { Left = 16, Top = 49, Width = 380, UseSystemPasswordChar = true, MaxLength = admin ? 64 : 8, ShortcutsEnabled = false };
         var ok = new Button { Text = "Continue", DialogResult = DialogResult.OK, Left = 290, Top = 97, Width = 106, Height = 32 };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 175, Top = 97, Width = 100, Height = 32 };
@@ -350,7 +332,8 @@ internal static class Program
         try
         {
             if (admin ? secret.Length is not (16 or 24 or 32) : secret.Length is < 6 or > 8) return false;
-            return verify(secret);
+            submit(secret);
+            return true;
         }
         finally { CryptographicOperations.ZeroMemory(secret); }
     }

@@ -28,6 +28,8 @@ const calls = [];
 let attempts = 0;
 let configured = false;
 let inventoryAfterLogin;
+const enrollmentRequests = [];
+const removals = [];
 let rejectStartupInventory;
 const firstInventory = new Promise((_, reject) => {
   rejectStartupInventory = reject;
@@ -87,6 +89,14 @@ const replies = {
 window.__TAURI__ = {
   core: {
     invoke: async (name, body) => {
+      if (name === "issue_yubikey_certificate") {
+        enrollmentRequests.push(body.request);
+        return { thumbprint: "CC" };
+      }
+      if (name === "remove_yubikey_certificate") {
+        removals.push(body.request);
+        return;
+      }
       if (name === "login") {
         replies.get_app_status.session = { identity: "Pilot", expiresAt: 1900000000 };
         return replies.get_app_status.session;
@@ -293,6 +303,35 @@ assert.ok([...document.querySelectorAll("header button")].some((b) => b.textCont
 assert.equal([...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Enroll dedicated SSH key").disabled, false);
 finishInventory(replies.list_yubikey_certificates);
 await pause();
+const touchChoice = [...document.querySelectorAll("label")].find((label) =>
+  label.textContent.startsWith("Touch policy")).querySelector("select");
+const enroll = [...document.querySelectorAll("button")].find((button) =>
+  button.textContent.trim() === "Enroll dedicated SSH key");
+globalThis.confirm = () => true;
+assert.equal(touchChoice.value, "never");
+enroll.click();
+await pause();
+touchChoice.value = "cached";
+touchChoice.dispatchEvent(new win.Event("change", { bubbles: true }));
+await pause();
+enroll.click();
+await pause();
+assert.deepEqual(enrollmentRequests.map(({ slot, pinPolicy, touchPolicy }) =>
+  [slot, pinPolicy, touchPolicy]), [["9d", "once", "never"], ["9d", "once", "cached"]]);
+replies.list_yubikey_certificates[2] = { slot: "9d", hasPrivateKey: true, certificate: cert };
+inventoryAfterLogin = null;
+document.querySelector('[aria-label="Refresh inventory"]').click();
+await pause();
+[...document.querySelectorAll("nav button")].find((button) =>
+  button.textContent.trim() === "Inventory").click();
+await pause();
+[...document.querySelectorAll("button")].find((button) =>
+  button.textContent.trim() === "Remove certificate from 9d only").click();
+await pause();
+assert.deepEqual(removals, [{
+  slot: "9d", serialNumber: cert.serialNumber, thumbprint: cert.thumbprint,
+  pkiMount: null, revoke: false,
+}]);
 console.log("Five desktop views rendered against synthetic Tauri data");
 dom.window.close();
 process.exit(0);

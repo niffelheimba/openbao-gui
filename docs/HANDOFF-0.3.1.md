@@ -209,6 +209,18 @@ remote and Unix-socket forwarding disabled. The recovery account keeps its
 existing settings. Install the new client and start a fresh SSH unlock window
 to get a new certificate with the extension. No card re-enrollment is needed.
 
+### v0.3.9: PIV prompt and policy options
+
+The user confirmed VS Code worked after reinstalling v0.3.8 with the updated
+native helper. Setup now stops if a live helper prevents replacement. New
+dedicated SSH keys default to Touch Never, with Cached and Always available.
+PIN Once and RSA-2048 remain required. The SSH helper requests one interactive
+Windows provider signature without its former silent probe or custom PIN
+fallback. Card provisioning still uses the SDK PIN dialog where needed and
+prompts for the PIN before a touch-required CSR signature. Card-only removal
+in 9d is explicit and independent of revocation. Verify the Windows PIN and
+touch sequence on hardware before replacing a working key.
+
 ## Suggested pickup for the primary chat
 
 1. Review the three code commits (small; the bundle diff is a single line).

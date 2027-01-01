@@ -32,9 +32,7 @@ internal static class SshEnrollment
         public TouchNotice(string? message = null)
         {
             Text = "Northlake · SSH certificate";
-            StartPosition = FormStartPosition.Manual;
-            var area = Screen.PrimaryScreen!.WorkingArea;
-            Location = new Point(area.Left + 24, area.Top + 40);
+            StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(430, 124);
             FormBorderStyle = FormBorderStyle.FixedToolWindow;
             TopMost = true;

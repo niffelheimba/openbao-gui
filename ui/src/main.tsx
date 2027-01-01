@@ -65,6 +65,7 @@ function App() {
     [pinPolicy, pin] = useState("once"),
     [touchPolicy, touch] = useState("never");
   const [sshChoice, setSshChoice] = useState("9a");
+  const [sshTouchPolicy, setSshTouchPolicy] = useState("never");
   const generation = useRef(0),
     active = useRef(false);
   async function refresh() {
@@ -166,7 +167,7 @@ function App() {
     const target = dedicated ? "9d" : (existing?.slot || slot);
     const keyAlgorithm = dedicated ? "rsa2048" : algorithm;
     const usePinPolicy = dedicated ? "once" : pinPolicy;
-    const useTouchPolicy = dedicated ? "cached" : touchPolicy;
+    const useTouchPolicy = dedicated ? sshTouchPolicy : touchPolicy;
     if (
       !confirm(
         existing
@@ -240,6 +241,15 @@ function App() {
     const readiness = helpers.tlsReadiness(c);
     const matches = helpers.matchingConfiguredProfiles(c);
     const localOnly = !device && !managed && expired;
+    function removeFrom9d() {
+      if (!confirm("Remove this certificate from the YubiKey only? The private key and any Windows copy remain. This does not revoke the certificate.")) return;
+      run(async () => {
+        await invoke("remove_yubikey_certificate", {
+          request: { slot: device.slot, serialNumber: c.serialNumber, thumbprint: c.thumbprint, pkiMount: null, revoke: false },
+        });
+        return "Certificate removed from slot 9d. The key remains and the certificate was not revoked.";
+      }, "Confirm the certificate in the Windows dialog.");
+    }
     function remove() {
       if (
         !confirm(
@@ -305,6 +315,9 @@ function App() {
           <p>{[...(c.emailNames || []), ...(c.dnsNames || [])].join(", ")}</p>
         </details>
         <div className="flex flex-wrap gap-2">
+          {device?.slot === "9d" && (
+            <Button variant="outline" onClick={removeFrom9d}>Remove certificate from 9d only</Button>
+          )}
           {device &&
             managed &&
             device.hasPrivateKey &&
@@ -683,6 +696,18 @@ function App() {
             {sshChoice === "9d" && sshProfile && sshSlot && !sshSlot.certificate && (
               <div>
                 <p>{session ? "This enrolls slot 9d with the dedicated SSH client CA. Slot 9a is kept for web sign-in." : "Sign in with the approved OpenBao pilot account to enroll slot 9d."}</p>
+                {!sshSlot.hasPrivateKey && (
+                  <fieldset disabled={!session} className="my-3">
+                    <legend className="text-sm font-medium">New key settings</legend>
+                    <p className="text-sm">Dedicated SSH requires RSA-2048 and PIN Once.</p>
+                    <Choice title="Touch policy" value={sshTouchPolicy} set={setSshTouchPolicy}
+                      items={["never", "cached", "always"]} />
+                    <p className="text-sm">Cached lasts 15 seconds. This setting applies only to a new key.</p>
+                  </fieldset>
+                )}
+                {sshSlot.hasPrivateKey && (
+                  <p>Slot 9d has a key but no certificate. Resume with the existing PIN and touch policies.</p>
+                )}
                 <Button disabled={!session} onClick={() => request(sshProfile, sshSlot.hasPrivateKey ? sshSlot : null)}>
                   {sshSlot.hasPrivateKey ? "Resume dedicated SSH enrollment" : "Enroll dedicated SSH key"}
                 </Button>
