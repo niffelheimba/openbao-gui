@@ -46,7 +46,7 @@ export function SSHAccess({ value, slot }: { value: string; slot: string }) {
         reply.enabled
           ? reply.path
             ? issue ? "Keep the client in the tray to allow new SSH connections." : "Saved certificate verified."
-            : "Ready to enroll"
+            : "Unlock SSH to issue a certificate for this key."
           : "SSH issuer not configured for this build.",
       );
     } catch (error) {

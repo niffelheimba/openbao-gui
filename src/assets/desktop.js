@@ -13655,7 +13655,7 @@ function zg({ value: f, slot: y }) {
         { key: f, issue: le, slot: y }
       );
       D(se), le && q(!0), g(
-        se.enabled ? se.path ? le ? "Keep the client in the tray to allow new SSH connections." : "Saved certificate verified." : "Ready to enroll" : "SSH issuer not configured for this build."
+        se.enabled ? se.path ? le ? "Keep the client in the tray to allow new SSH connections." : "Saved certificate verified." : "Unlock SSH to issue a certificate for this key." : "SSH issuer not configured for this build."
       );
     } catch (se) {
       D(null), g(String(se));

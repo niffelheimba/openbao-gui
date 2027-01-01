@@ -1,6 +1,6 @@
 [package]
 name = "openbao-certificate-client"
-version = "0.3.9"
+version = "0.3.10"
 description = "Windows certificate enrollment client for OpenBao"
 authors = ["OpenBao Certificate Client contributors"]
 edition = "2021"

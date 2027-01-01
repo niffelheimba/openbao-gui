@@ -123,7 +123,11 @@ internal static class Program
                         // The desktop verifies CA, key, validity and principal first.
                         var wire = authorizedWire.GetAwaiter().GetResult();
                         if (wire == null || !File.ReadAllText(args[3]).Trim().StartsWith(wire, StringComparison.Ordinal)) return 6;
-                        return new TrayAgent(wire, sshKey, leaf, approved, touchRequired).Run(input,output).GetAwaiter().GetResult();
+                        var agent = new TrayAgent(wire, sshKey, leaf, approved, touchRequired);
+                        // Showing the PIN dialog owner can leave a WinForms
+                        // synchronization context on this STA. Do not post
+                        // agent I/O back to the thread that waits for it.
+                        return Task.Run(() => agent.Run(input, output)).GetAwaiter().GetResult();
                     }
                 case "csr":
                 {

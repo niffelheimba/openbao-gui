@@ -337,7 +337,21 @@ fn enroll(key: String, issue: bool, slot: &str, expected: Option<&str>) -> AppRe
             Err(_) => return Err(invalid()),
         }
     };
-    let (user, end) = checked(&line, &key)?;
+    let (user, end) = match checked(&line, &key) {
+        Ok(verified) => verified,
+        Err(error) => {
+            // After card rotation the saved certificate can still be valid
+            // for the previous key. Show a locked slot until a fresh unlock;
+            // never present the old identity as verified for the new card key.
+            if !issue
+                && std::fs::read_to_string(public_path(&dest))
+                    .is_ok_and(|old_key| checked(&line, &old_key).is_ok())
+            {
+                return Ok(status);
+            }
+            return Err(error);
+        }
+    };
     if expected.is_some_and(|name| name != user) {
         return Err(invalid());
     }
