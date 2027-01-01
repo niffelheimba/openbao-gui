@@ -1,7 +1,8 @@
 # OpenBao Certificate Client
 
-A lightweight Windows tray client for enrolling a homelab root CA and requesting
-user certificates from OpenBao after Kanidm OIDC authentication.
+A Windows tray client for OpenBao certificate enrollment with Kanidm OIDC.
+It manages Windows and YubiKey PIV certificates and supports YubiKey-backed
+SSH for configured hosts.
 
 The client is intentionally narrow:
 
@@ -59,7 +60,7 @@ compare it before running the installer.
 
 Version tags trigger the draft workflow on compatible runners. Review the deployment and complete the release checklist before distributing any installer.
 
-## Current implementation status
+## Features
 
 - Windows tray and React/shadcn desktop views for certificates, PIV, SSH, trust and settings
 - Strict embedded deployment configuration validation
@@ -72,11 +73,15 @@ Version tags trigger the draft workflow on compatible runners. Review the deploy
   `certreq.exe`; keys are non-exportable and use named containers for cleanup
 - Leaf identity, EKU, public-key, validity, and cryptographic chain validation
   back to an embedded root before Windows accepts a certificate
-- Current User certificate inventory with expiry display and explicit replacement
-  confirmation
+- PIV-first inventory with slot, issuer and expiry details, and a separate
+  Windows Personal store view
 - YubiKey PIV-backed mTLS issuance through the bundled Yubico SDK helper, including slot
   inventory, expired-certificate removal, and renewal using an existing hardware
   key
+- Shared slot 9a or dedicated slot 9d for managed SSH hosts, with Windows
+  smart-card approval and support for VS Code Remote-SSH on configured hosts
+- Server setup with validation, a connection check, and explicit save/restart
+  feedback
 - Local loopback mTLS test-site scripts for checking whether Windows/browser TLS
   can present the issued client certificate
 - CI tests, dependency audit, SBOM/checksum jobs, and operator documentation
