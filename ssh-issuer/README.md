@@ -12,7 +12,7 @@ Choose 9a for a shared identity or 9d for a separate SSH identity. With 9d the e
 
 ## OpenBao
 
-Follow the [signed SSH user certificate guide](https://openbao.org/docs/secrets/ssh/signed-ssh-certificates/). Create a separate SSH mount with an Ed25519 CA, verify the public key out of band, and use a user-only CA role with an explicit principal allowlist, five-hour maximum TTL and 45-minute default TTL, no host signing, no critical options, no default extensions and only permit-pty allowed. The client and issuer reject other extensions and lifetimes over five hours plus up to one minute of backdating. Keep clocks synchronized. The signer calls only the sign endpoint. Scope a renewable agent-managed token to this one policy, mounted as a readable file for the issuer service account only:
+Follow the [signed SSH user certificate guide](https://openbao.org/docs/secrets/ssh/signed-ssh-certificates/). Create a separate SSH mount with an Ed25519 CA, verify the public key out of band, and use a user-only CA role with an explicit principal allowlist, five-hour maximum TTL and 45-minute default TTL, no host signing, no critical options and no default extensions. Allow `permit-pty` and, after applying the host restrictions below, `permit-port-forwarding`. A v0.3.8 or later client asks for both extensions; older agents still receive PTY-only certificates. The client and issuer reject other extensions and lifetimes over five hours plus up to one minute of backdating. Keep clocks synchronized. The signer calls only the sign endpoint. Scope a renewable agent-managed token to this one policy, mounted as a readable file for the issuer service account only:
 
 ```hcl
 path "ssh-piv/sign/desktop" {
@@ -81,11 +81,22 @@ Match User pilot
     AuthorizedKeysFile none
     AuthorizedPrincipalsFile none
     AuthorizedPrincipalsCommand none
+    AllowTcpForwarding local
+    PermitOpen 127.0.0.1:*
+    PermitListen none
+    AllowStreamLocalForwarding no
     PasswordAuthentication no
     KbdInteractiveAuthentication no
     AllowAgentForwarding no
 Match all
 ```
+
+Set these forwarding limits for the pilot account on every host that trusts
+the pilot CA **before** authorizing the forwarding extension at the issuer.
+This supports VS Code Remote-SSH's tunnel to its remote server on IPv4
+loopback, including its dynamic port. It does not permit forwarding to other
+machines, remote listening, or Unix socket forwarding. It does allow tunnels
+to any IPv4 loopback TCP port the account can reach on those hosts.
 
 Check sshd -t and inspect sshd -T -C user=pilot,host=pilot1.example.test,addr=192.0.2.10 with real connection parameters before reloading. Review include order and other matching rules. Verify that the ordinary Kanidm SSH key, an unrelated software key, an expired certificate and a wrong principal are rejected. Keep the original console session until you verify access. The host trusts the issuer to enforce hardware origin. It needs only the CA public key once, no user key list or reader. Existing hosts stay unchanged until explicitly configured.
 

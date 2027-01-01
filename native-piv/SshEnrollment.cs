@@ -99,6 +99,7 @@ internal static class SshEnrollment
                 Timeout = TimeSpan.FromSeconds(90), MaxResponseContentBufferSize = 16384
             };
             http.DefaultRequestHeaders.Add("X-PIV-Window", "fixed-5h");
+            http.DefaultRequestHeaders.Add("X-PIV-Forwarding", "tcp-v1");
             using var body = new StringContent(evidence, Encoding.UTF8, "application/json");
             body.Headers.ContentType!.CharSet = null;
             using var response = touchRequired

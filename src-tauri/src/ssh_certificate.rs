@@ -111,12 +111,16 @@ fn verify(line: &str, key: &str, ca: &str, now: u64) -> Option<(String, u64)> {
         return None;
     }
     let mut extensions = Reader(input.field()?);
-    if !extensions.0.is_empty()
-        && (extensions.field()? != b"permit-pty"
+    let mut previous: &[u8] = b"";
+    while !extensions.0.is_empty() {
+        let name = extensions.field()?;
+        if !matches!(name, b"permit-pty" | b"permit-port-forwarding")
+            || name <= previous
             || !extensions.field()?.is_empty()
-            || !extensions.0.is_empty())
-    {
-        return None;
+        {
+            return None;
+        }
+        previous = name;
     }
     if !input.field()?.is_empty() || input.field()? != trusted {
         return None;
@@ -539,8 +543,14 @@ mod tests {
 
     #[test]
     fn verify_go_issuer_fixture() {
-        let [line, key, ca]: [String; 3] =
-            serde_json::from_str(include_str!("../../ssh-issuer/public-test-vector.json")).unwrap();
+        check_go_issuer_fixture(include_str!("../../ssh-issuer/public-test-vector.json"));
+        check_go_issuer_fixture(include_str!(
+            "../../ssh-issuer/public-forwarding-test-vector.json"
+        ));
+    }
+
+    fn check_go_issuer_fixture(fixture: &str) {
+        let [line, key, ca]: [String; 3] = serde_json::from_str(fixture).unwrap();
         let blob = decode(&line, CERT).unwrap();
         let mut reader = Reader(&blob);
         for _ in 0..4 {

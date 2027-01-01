@@ -196,6 +196,19 @@ than asking Windows to enumerate sign-in credentials. Any silent success
 requires explicit consent to the direct PIN fallback. Subsequent agent signing
 is still silent. Live interactive verification remains pending.
 
+### v0.3.8: VS Code Remote-SSH forwarding
+
+The v0.3.7 pilot authenticated to `piv-oci1` and started the VS Code remote
+server, but the PTY-only SSH certificate blocked its tunnel. The new helper
+requests `X-PIV-Forwarding: tcp-v1`; older helpers still receive PTY-only
+certificates. The issuer and client validate the forwarding extension.
+
+Both OCI pilot hosts were configured and checked before enabling the OpenBao
+signing role: the pilot logins can forward only to `127.0.0.1` TCP ports, with
+remote and Unix-socket forwarding disabled. The recovery account keeps its
+existing settings. Install the new client and start a fresh SSH unlock window
+to get a new certificate with the extension. No card re-enrollment is needed.
+
 ## Suggested pickup for the primary chat
 
 1. Review the three code commits (small; the bundle diff is a single line).

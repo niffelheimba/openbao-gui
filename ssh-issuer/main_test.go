@@ -14,6 +14,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -107,25 +108,31 @@ func TestAttestedIssuance(t *testing.T) {
 		t.Fatal("PIV RSA2048 with cached touch rejected")
 	}
 	calls := 0
-	app.sign = func(ctx context.Context, user string, key ssh.PublicKey) (string, error) {
+	app.sign = func(ctx context.Context, user string, key ssh.PublicKey, forwarding bool) (string, error) {
 		calls++
-		cert := &ssh.Certificate{CertType: ssh.UserCert, ValidPrincipals: []string{user}, Key: key, ValidAfter: uint64(now.Unix() - 15), ValidBefore: uint64(now.Unix() + 2700), Permissions: ssh.Permissions{Extensions: map[string]string{"permit-pty": ""}}}
+		cert := &ssh.Certificate{CertType: ssh.UserCert, ValidPrincipals: []string{user}, Key: key, ValidAfter: uint64(now.Unix() - 15), ValidBefore: uint64(now.Unix() + 2700), Permissions: ssh.Permissions{Extensions: desktopExtensions(forwarding)}}
 		if err := cert.SignCert(rand.Reader, ca); err != nil {
 			return "", err
 		}
 		return string(ssh.MarshalAuthorizedKey(cert)), nil
 	}
-	request := func(proof evidence, auth bool) *httptest.ResponseRecorder {
+	requestWithForwarding := func(proof evidence, auth bool, forwarding string) *httptest.ResponseRecorder {
 		data, _ := json.Marshal(proof)
 		req := httptest.NewRequest("POST", "https://test.invalid/v1/enroll", bytes.NewReader(data))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-PIV-Window", "fixed-5h")
+		if forwarding != "" {
+			req.Header.Set("X-PIV-Forwarding", forwarding)
+		}
 		if auth {
 			req.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{identity}}}
 		}
 		response := httptest.NewRecorder()
 		app.ServeHTTP(response, req)
 		return response
+	}
+	request := func(proof evidence, auth bool) *httptest.ResponseRecorder {
+		return requestWithForwarding(proof, auth, "")
 	}
 	for label, proof := range map[string]evidence{
 		"wrong slot":        makeProof("9c", card, []byte{2, 1}),
@@ -165,6 +172,15 @@ func TestAttestedIssuance(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := response.Body.String()
+	forwarded := requestWithForwarding(good, true, "tcp-v1")
+	if forwarded.Code != 200 || app.verify(forwarded.Body.String(), "pilot", key, true) != nil {
+		t.Fatal("forwarding request did not receive the requested extension")
+	}
+	if app.verify(forwarded.Body.String(), "pilot", key, false) == nil ||
+		app.verify(line, "pilot", key, true) == nil ||
+		requestWithForwarding(good, true, "unknown").Code != 400 {
+		t.Fatal("accepted an unexpected forwarding profile")
+	}
 	// Exercise the real OpenBao HTTP adapter without sending data to a live mount.
 	tokenFile := t.TempDir() + "/token"
 	if err := os.WriteFile(tokenFile, []byte("fixture-token\n"), 0600); err != nil {
@@ -172,10 +188,11 @@ func TestAttestedIssuance(t *testing.T) {
 	}
 	bao := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Key       string `json:"public_key"`
-			Principal string `json:"valid_principals"`
-			Type      string `json:"cert_type"`
-			TTL       string `json:"ttl"`
+			Key        string            `json:"public_key"`
+			Principal  string            `json:"valid_principals"`
+			Type       string            `json:"cert_type"`
+			TTL        string            `json:"ttl"`
+			Extensions map[string]string `json:"extensions"`
 		}
 		if r.Method != "POST" || r.URL.Path != "/v1/ssh/sign/piv" || r.Header.Get("X-Vault-Token") != "fixture-token" ||
 			json.NewDecoder(r.Body).Decode(&request) != nil || request.Key != strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) ||
@@ -183,12 +200,22 @@ func TestAttestedIssuance(t *testing.T) {
 			http.Error(w, "bad signer request", 400)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"signed_key": line}})
+		switch {
+		case maps.Equal(request.Extensions, desktopExtensions(false)):
+			json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"signed_key": line}})
+		case maps.Equal(request.Extensions, desktopExtensions(true)):
+			json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"signed_key": forwarded.Body.String()}})
+		default:
+			http.Error(w, "unexpected extensions", 400)
+		}
 	}))
 	defer bao.Close()
 	app.sign = signer(config{TokenFile: tokenFile, SignURL: bao.URL + "/v1/ssh/sign/piv"}, bao.Client())
 	if request(good, true).Code != 200 {
 		t.Fatal("mock OpenBao request failed")
+	}
+	if requestWithForwarding(good, true, "tcp-v1").Code != 200 {
+		t.Fatal("mock OpenBao forwarding request failed")
 	}
 	_, wrong, _ := ed25519.GenerateKey(rand.Reader)
 	wrongCA, _ := ssh.NewSignerFromKey(wrong)
@@ -197,11 +224,17 @@ func TestAttestedIssuance(t *testing.T) {
 		t.Fatal("unauthorized signing CA")
 	}
 	app.ca = ca.PublicKey()
-	if app.verify(line, "other", key) == nil {
+	if app.verify(line, "other", key, false) == nil {
 		t.Fatal("wrong principal")
 	}
 	if path := os.Getenv("PUBLIC_SSH_TEST_VECTOR"); path != "" {
 		fixture, _ := json.Marshal([]string{line, string(ssh.MarshalAuthorizedKey(key)), string(ssh.MarshalAuthorizedKey(ca.PublicKey()))})
+		if err := os.WriteFile(path, fixture, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if path := os.Getenv("PUBLIC_SSH_FORWARDING_TEST_VECTOR"); path != "" {
+		fixture, _ := json.Marshal([]string{forwarded.Body.String(), string(ssh.MarshalAuthorizedKey(key)), string(ssh.MarshalAuthorizedKey(ca.PublicKey()))})
 		if err := os.WriteFile(path, fixture, 0600); err != nil {
 			t.Fatal(err)
 		}

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -35,7 +36,7 @@ type issuer struct {
 
 	resolve func(context.Context, string) (string, error)
 	ca      ssh.PublicKey
-	sign    func(context.Context, string, ssh.PublicKey) (string, error)
+	sign    func(context.Context, string, ssh.PublicKey, bool) (string, error)
 }
 
 var denied = errors.New("enrollment rejected")
@@ -107,7 +108,15 @@ func validWindow(after, before, now uint64) bool {
 		before-now <= uint64(desktopLifetime/time.Second)
 }
 
-func (i issuer) verify(line, user string, key ssh.PublicKey) error {
+func desktopExtensions(forwarding bool) map[string]string {
+	extensions := map[string]string{"permit-pty": ""}
+	if forwarding {
+		extensions["permit-port-forwarding"] = ""
+	}
+	return extensions
+}
+
+func (i issuer) verify(line, user string, key ssh.PublicKey, forwarding bool) error {
 	pub, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
 	cert, ok := pub.(*ssh.Certificate)
 	if err != nil || !ok || len(options) != 0 || len(rest) != 0 || cert.CertType != ssh.UserCert ||
@@ -116,10 +125,8 @@ func (i issuer) verify(line, user string, key ssh.PublicKey) error {
 		len(cert.CriticalOptions) != 0 || !validWindow(cert.ValidAfter, cert.ValidBefore, uint64(time.Now().Unix())) {
 		return denied
 	}
-	for name, value := range cert.Extensions {
-		if name != "permit-pty" || value != "" {
-			return denied
-		}
+	if !maps.Equal(cert.Extensions, desktopExtensions(forwarding)) {
+		return denied
 	}
 	return (&ssh.CertChecker{}).CheckCert(user, cert)
 }
@@ -128,6 +135,11 @@ func (i issuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != "POST" || r.URL.Path != "/v1/enroll" || r.Header.Get("X-PIV-Window") != "fixed-5h" || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || r.Header.Get("Content-Type") != "application/json" {
 		http.Error(w, "denied", 403)
+		return
+	}
+	forwarding := r.Header.Get("X-PIV-Forwarding")
+	if forwarding != "" && forwarding != "tcp-v1" {
+		http.Error(w, "unsupported forwarding request", 400)
 		return
 	}
 	var proof evidence
@@ -149,8 +161,8 @@ func (i issuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "SSH access denied by directory", 403)
 		return
 	}
-	signed, err := i.sign(r.Context(), user, key)
-	if err != nil || i.verify(signed, user, key) != nil {
+	signed, err := i.sign(r.Context(), user, key, forwarding == "tcp-v1")
+	if err != nil || i.verify(signed, user, key, forwarding == "tcp-v1") != nil {
 		if err != nil {
 			log.Print("enrollment: signing request failed")
 		} else {
@@ -164,13 +176,13 @@ func (i issuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, strings.TrimSpace(signed)+"\n")
 }
 
-func signer(cfg config, client *http.Client) func(context.Context, string, ssh.PublicKey) (string, error) {
-	return func(ctx context.Context, user string, key ssh.PublicKey) (string, error) {
+func signer(cfg config, client *http.Client) func(context.Context, string, ssh.PublicKey, bool) (string, error) {
+	return func(ctx context.Context, user string, key ssh.PublicKey, forwarding bool) (string, error) {
 		token, err := os.ReadFile(cfg.TokenFile)
 		if err != nil || len(bytes.TrimSpace(token)) == 0 {
 			return "", denied
 		}
-		body, err := json.Marshal(map[string]any{"public_key": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "valid_principals": user, "cert_type": "user", "ttl": "5h", "extensions": map[string]string{"permit-pty": ""}})
+		body, err := json.Marshal(map[string]any{"public_key": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), "valid_principals": user, "cert_type": "user", "ttl": "5h", "extensions": desktopExtensions(forwarding)})
 		if err != nil {
 			return "", err
 		}
