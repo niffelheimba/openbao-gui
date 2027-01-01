@@ -157,6 +157,35 @@
 .other-certs > summary { cursor: pointer; padding-block: 0.4rem; }
 .other-certs > summary span { margin-left: 0.35rem; }
 
+.server-panel:not([hidden]) { margin-bottom: 1rem; }
+.server-fields, .piv-inventory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+.server-fields input { margin-block: 0.25rem 0.1rem; }
+.piv-inventory-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 520px) {
+  .server-fields { grid-template-columns: minmax(0, 1fr); }
+  .piv-inventory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.piv-inventory-slot {
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  padding: 0.85rem;
+}
+.piv-inventory-slot article { margin-top: 0.65rem; }
+.inventory-metadata {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.2rem 0.75rem;
+  margin-block: 0.5rem;
+  font-size: 0.85rem;
+}
+.inventory-metadata dt { color: var(--muted); }
+.inventory-metadata dd { overflow-wrap: anywhere; }
+[aria-invalid="true"] { border-color: var(--color-destructive); }
+
 .key-location {
   display: flex;
   flex-wrap: wrap;

@@ -9,7 +9,6 @@ import {
   Usb,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Card,
   CardHeader,
@@ -19,6 +18,7 @@ import {
 } from "@/components/ui/card";
 import { SSHAccess } from "./ssh";
 import { inventory } from "./lifecycle";
+import { ServerSettings } from "./server-settings";
 import "./ssh.css";
 
 const { invoke } = window.__TAURI__.core;
@@ -46,7 +46,7 @@ function Section({ title, detail, children }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle><h2>{title}</h2></CardTitle>
         {detail && <CardDescription>{detail}</CardDescription>}
       </CardHeader>
       <CardContent className="space-y-4">{children}</CardContent>
@@ -58,8 +58,12 @@ function App() {
     [page, go] = useState("mTLS"),
     [destination, chooseStore] = useState("Windows"),
     [message, say] = useState(""),
-    [pending, wait] = useState(false),
     [busy, lock] = useState(false);
+  const [authPhase, setAuthPhase] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  const loginActive = useRef(false);
+  const pending = authPhase === "connecting" || authPhase === "browser" || authPhase === "cancelling";
   const [slot, selectSlot] = useState("9a"),
     [algorithm, algo] = useState("eccp256"),
     [pinPolicy, pin] = useState("once"),
@@ -74,38 +78,36 @@ function App() {
     try {
       const status = await invoke("get_app_status");
       if (id !== generation.current) return;
-      set((previous) => previous?.status ? { ...previous, status } : previous);
-      if (!status.session) say((previous) => previous === "Signed in." ? "" : previous);
-      const [roots, personal, card, profiles] = await Promise.allSettled([
-        invoke("list_embedded_roots"),
-        invoke("list_all_personal_certificates"),
-        invoke("list_yubikey_certificates"),
-        status.session
-          ? invoke("list_certificate_status")
-          : Promise.resolve([]),
-      ]);
-      if (id !== generation.current) return;
-      const next = {
-        status,
-        roots: roots.value || [],
-        personal: personal.value || [],
-        card: card.value || [],
-        index: new Map(
-          (profiles.value || []).map((p) => [p.profileId, p.certificates]),
-        ),
-        errors: [roots, personal, card, profiles].map((v) =>
-          v.status === "rejected" ? String(v.reason) : "",
-        ),
-      };
-      // A missing YubiKey is normal; keep that error in the card view.
-      set((previous) =>
-        !previous?.status && personal.status === "rejected"
-          ? { loadError: String(personal.reason) }
-          : next,
-      );
+      set((previous) => ({
+        roots: [], personal: [], card: [], ...previous, status,
+        index: status.session ? previous?.index ?? new Map() : new Map(),
+        statusError: "",
+        errors: ["", "", "", ""],
+        loading: [true, true, true, !!status.session],
+      }));
+      await Promise.all([
+        ["roots", "list_embedded_roots"],
+        ["personal", "list_all_personal_certificates"],
+        ["card", "list_yubikey_certificates"],
+        ["index", status.session ? "list_certificate_status" : null],
+      ].map(async ([field, command], position) => {
+        if (!command) return;
+        let rows = [], error = "";
+        try { rows = await invoke(command); }
+        catch (failure) { error = String(failure); }
+        if (id !== generation.current) return;
+        const value = field === "index" ? new Map(rows.map((p) => [p.profileId, p.certificates])) : rows;
+        set((previous) => ({
+          ...previous,
+          [field]: value,
+          errors: previous.errors.map((entry, n) => n === position ? error : entry),
+          loading: previous.loading.map((entry, n) => n === position ? false : entry),
+        }));
+      }));
     } catch (e) {
       if (id === generation.current) {
-        set({ loadError: String(e) });
+        set((previous) => previous?.status
+          ? { ...previous, statusError: String(e) } : { loadError: String(e) });
       }
     }
   }
@@ -114,10 +116,14 @@ function App() {
     const sub = window.__TAURI__.event.listen("session-changed", () => {
       if (!closed) refresh();
     });
+    const browser = window.__TAURI__.event.listen("login-browser-opened", () => {
+      if (!closed) setAuthPhase((phase) => phase === "connecting" ? "browser" : phase);
+    });
     refresh();
     return () => {
       closed = true;
       sub.then((f) => f());
+      browser.then((f) => f());
     };
   }, []);
   async function run(task, notice = "Working…") {
@@ -140,12 +146,12 @@ function App() {
       <main className="grid min-h-dvh place-content-center gap-3 text-center">
         {state ? (
           <>
-            <p role="alert">Could not load certificate stores. {state.loadError}</p>
+             <p role="alert">Could not open OpenBao Certificates. {state.loadError}</p>
             <Button className="justify-self-center" onClick={refresh}>Retry</Button>
           </>
         ) : (
           <>
-            <p id="startup-progress-label">Opening certificate stores…</p>
+            <p id="startup-progress-label">Loading OpenBao settings…</p>
             <progress
               className="h-2 w-56 justify-self-center accent-current"
               aria-labelledby="startup-progress-label"
@@ -154,7 +160,7 @@ function App() {
         )}
       </main>
     );
-  const { status, roots, personal, card, index, errors } = state;
+  const { status, roots, personal, card, index, errors, loading } = state;
   const session = status.session;
   const helpers = inventory(status, index);
   const sshSlot = card.find((s) => s.slot === sshChoice);
@@ -219,25 +225,32 @@ function App() {
       return (
         "Imported " + out.thumbprint + " · " + (out.warnings || []).join(" ")
       );
-    }, "Use the native Windows PIV prompt and touch the key if it blinks.");
+    }, `Requesting certificate for slot ${target}…`);
   }
   const primary = [];
   const other = [];
   for (const c of personal) {
-    const origin = helpers.inventoryOrigin(c);
-    if (origin) primary.push({ c, origin });
-    else other.push(c);
+    const thumbprint = c.thumbprint?.toLowerCase();
+    const cardSlots = card.filter((s) => thumbprint && s.certificate?.thumbprint?.toLowerCase() === thumbprint);
+    const profileMatch = !!thumbprint && [...index.values()].some((rows) =>
+      rows.some((item) => item.thumbprint?.toLowerCase() === thumbprint));
+    const related = cardSlots.length ? `Also on PIV ${cardSlots.map((s) => s.slot).join(", ")}`
+      : profileMatch ? "In configured profile inventory" : null;
+    (related ? primary : other).push({ c, related });
   }
 
-  function cert(c, device = null, origin = null) {
+  function cert(c, device = null, related = null) {
     const mount = helpers.pkiMountForCertificate(c);
+    // Preserve existing action eligibility; issuer-name hints are not provenance.
     const managed = helpers.isAppManageableCertificate(c) &&
-      (device || (origin && origin !== "Self-issued"));
-    const lifecycle = helpers.certificateLifecycle(c);
-    const stateLabel = !device && (lifecycle.className === "neutral" || (!managed && !helpers.isExpired(c)))
-      ? "Valid"
-      : lifecycle.label;
+      (device || helpers.isWindowsManagementCandidate(c));
     const expired = helpers.isExpired(c);
+    const starts = Date.parse(c.notBefore);
+    const expires = Date.parse(c.notAfter);
+    const stateLabel = expired ? "Expired"
+      : starts > Date.now() ? "Not yet valid"
+      : helpers.expiringSoon(c) ? "Expires soon"
+      : Number.isFinite(starts) && Number.isFinite(expires) ? "Within validity dates" : "Validity unknown";
     const readiness = helpers.tlsReadiness(c);
     const matches = helpers.matchingConfiguredProfiles(c);
     const localOnly = !device && !managed && expired;
@@ -290,28 +303,29 @@ function App() {
     return (
       <article key={c.thumbprint}>
         <div className="cert-heading">
-          <strong>{c.simpleName || c.subject || c.thumbprint}</strong>
-          {origin && <span>{origin}</span>}
+          <strong>{c.simpleName || c.subject || c.thumbprint || "Unknown certificate"}</strong>
+          <span>{stateLabel}</span>
         </div>
         <p>
-          {stateLabel} · {readiness.label}{" "}
-          {helpers.expiringSoon(c) && "· Expires soon"}
-        </p>
-        <p>
           {helpers.certificatePurpose(c)} ·{" "}
-          {c.hasPrivateKey ? "Private key available" : "Certificate only"}
+          {device ? (c.hasPrivateKey ? "Key detected in slot" : "No key detected")
+            : c.hasPrivateKey === true ? "Key association present" : c.hasPrivateKey === false ? "No key association" : "Key association unknown"}
         </p>
-        <p>Expires {helpers.formatCertificateDate(c.notAfter)}</p>
-        {(device || (origin && origin !== "Self-issued")) && (
-          <p>{helpers.configuredProfileLabel(c)}</p>
+        <dl className="inventory-metadata">
+          <dt>Issuer</dt><dd>{c.issuer?.trim() || "Unknown"}</dd>
+          <dt>Expires</dt><dd>{helpers.formatCertificateDate(c.notAfter)}</dd>
+          <dt>Store</dt><dd>{device ? `YubiKey PIV · ${device.slot}` : "Windows · Current User → Personal"}</dd>
+          {!device && <><dt>Source</dt><dd>Unknown{related ? ` · ${related}` : ""}</dd></>}
+        </dl>
+        {device && matches.length > 0 && (
+          <p>Profiles: {matches.map((p) => p.label).join(", ")}</p>
         )}
-        {readiness.message && <p role="alert">{readiness.message}</p>}
         <details>
           <summary>Certificate details</summary>
-          <p>{c.subject}</p>
-          <p>Issuer · {c.issuer}</p>
-          <p>Serial · {c.serialNumber}</p>
-          <p>{c.thumbprint}</p>
+          <p>Subject · {c.subject || "Unknown"}</p>
+          <p>Serial · {c.serialNumber || "Unknown"}</p>
+          <p>Thumbprint · {c.thumbprint || "Unknown"}</p>
+          {readiness.message && <p>{readiness.message}</p>}
           <p>{[...(c.emailNames || []), ...(c.dnsNames || [])].join(", ")}</p>
         </details>
         <div className="flex flex-wrap gap-2">
@@ -344,26 +358,32 @@ function App() {
     );
   }
   async function login() {
-    if (pending) {
+    if (loginActive.current) {
+      setAuthPhase("cancelling");
       try {
         await invoke("cancel_login");
       } catch (e) {
-        say(String(e));
+        setLoginError(String(e));
+        setAuthPhase("browser");
       }
       return;
     }
-    wait(true);
-    say("Finish sign-in in your browser.");
+    loginActive.current = true;
+    setAuthPhase("connecting");
+    setLoginError("");
+    say("");
     try {
       const session = await invoke("login");
       set((previous) => previous?.status
         ? { ...previous, status: { ...previous.status, session } }
         : previous);
-      say("Signed in.");
+      setConnectionFailed(false);
     } catch (e) {
-      say(String(e));
+      if (String(e) === "Authentication was cancelled") say("Sign-in cancelled.");
+      else setLoginError(String(e));
     } finally {
-      wait(false);
+      loginActive.current = false;
+      setAuthPhase("");
       await refresh();
     }
   }
@@ -385,7 +405,7 @@ function App() {
             <RefreshCw size={16} />
           </Button>
           <Button
-            disabled={busy || !status.configured}
+            disabled={busy || !status.configured || authPhase === "cancelling"}
             onClick={() =>
               session
                 ? run(async () => {
@@ -395,16 +415,16 @@ function App() {
                 : login()
             }
           >
-            {pending ? "Cancel" : session ? "Sign out" : "Sign in"}
+            {pending ? "Cancel sign-in" : session ? "Sign out" : "Sign in"}
           </Button>
         </div>
       </header>
-      <p>
-        {session
-          ? session.identity +
-            " · Session expires " +
-            new Date(session.expiresAt * 1000).toLocaleString()
-          : "Sign in to request or revoke mTLS certificates."}
+      <p role={pending ? "status" : undefined}>
+        {authPhase === "connecting" ? "Connecting to OpenBao…"
+          : authPhase === "browser" ? "Waiting for sign-in in your browser…"
+          : authPhase === "cancelling" ? "Cancelling sign-in…"
+          : session ? `Signed in as ${session.identity} · Session expires ${new Date(session.expiresAt * 1000).toLocaleString()}`
+          : "Signed out"}
       </p>
       {!status.configured && <p role="alert">{status.configurationMessage}</p>}
       <nav className="flex flex-wrap gap-1">
@@ -420,8 +440,32 @@ function App() {
           </Button>
         ))}
       </nav>
+      {state.statusError && (
+        <div role="alert">
+          <p>Could not refresh OpenBao settings. {state.statusError}</p>
+          <div className="flex flex-wrap gap-2 mt-2">
+            <Button variant="outline" onClick={refresh}>Retry</Button>
+            <Button variant="outline" onClick={() => go("Settings")}>Server settings</Button>
+          </div>
+        </div>
+      )}
+      {loginError && (
+        <div role="alert">
+          <p>{loginError}</p>
+          <div className="flex flex-wrap gap-2 mt-2">
+            {!pending && !session && <Button variant="outline" disabled={busy || !status.configured} onClick={login}>Retry sign-in</Button>}
+            <Button variant="outline" onClick={() => go("Settings")}>Server settings</Button>
+          </div>
+        </div>
+      )}
       {message && <p role="status">{message}</p>}
       <fieldset disabled={busy || pending}>
+        <div className="server-panel" hidden={page !== "Settings" && !(page === "mTLS" &&
+          (!status.configured || status.serverSettingsLoadFailed || state.statusError || loginError || connectionFailed))}>
+          <Section title="Server settings">
+            <ServerSettings status={status} blocked={busy || pending} onConnectionFailure={setConnectionFailed} />
+          </Section>
+        </div>
         {page === "mTLS" && (
           <>
             <Section
@@ -438,16 +482,16 @@ function App() {
               </div>
               <p className="text-sm text-muted-foreground">
                 {destination === "Windows"
-                  ? "This PC only. Windows keeps the key in your user account."
-                  : "Portable. The YubiKey must be connected to use the certificate."}
-                {" "}Each request creates a separate certificate. The private key stays where it was created.
+                  ? "No USB key needed. New keys are non-exportable software keys for this Windows user, on this PC."
+                  : "Use a compatible PC with your YubiKey connected. The key stays on the card; PIN and touch depend on the slot policy."}
               </p>
             </Section>
             {destination === "Windows" ? (
             <Section
               title="Windows personal store"
-              detail="Use this Windows account on this PC. The private key stays in the Windows software key store."
+              detail="New keys use the Microsoft Software Key Storage Provider."
             >
+              {loading[3] && <p role="status">Checking installed profile certificates…</p>}
               {errors[3] && <p role="alert">{errors[3]}</p>}
               {!profiles.length && <p>No profiles configured.</p>}
               {profiles.map((p) => {
@@ -461,7 +505,7 @@ function App() {
                       {list.filter(helpers.isExpired).length} expired
                     </p>
                     <Button
-                      disabled={!session || !!errors[3]}
+                      disabled={!session || loading[3] || !!errors[3]}
                       onClick={() => {
                         if (
                           confirm(
@@ -493,9 +537,9 @@ function App() {
             ) : (
             <Section
               title="YubiKey PIV enrollment"
-              detail="Create a key on the card or reuse an existing key. If the card flashes, touch it. Slot writes use the card management key: factory-default and PIN-protected cards need no extra entry; only a custom key asks for hex in the native dialog."
+              detail="Create or reuse a key on the card. If prompted, enter the PIN before touching the key."
               >
-                {errors[2] && <p role="alert">{errors[2]}</p>}
+                 {loading[2] ? <p role="status">Reading YubiKey slots…</p> : errors[2] && <p role="alert">{errors[2]}</p>}
                 {chosen && !chosen.hasPrivateKey && !chosen.certificate && (
                   <p role="status">YubiKey connected. Slot {slot} is empty. The selected certificate profile determines which services can use it.</p>
                 )}
@@ -588,7 +632,7 @@ function App() {
                   <strong>{p.label}</strong>
                   <p>{p.description}</p>
                   <Button
-                    disabled={!session || !chosen || !!chosen.certificate}
+                    disabled={!session || loading[2] || !chosen || !!chosen.certificate}
                     onClick={() =>
                       request(p, chosen?.hasPrivateKey ? chosen : null)
                     }
@@ -605,12 +649,46 @@ function App() {
           </>
         )}
         {page === "Inventory" && (
-          <>
+          <div className="grid gap-4">
+            <Section title="On the YubiKey" detail="PIV slots on the connected card">
+              {loading[2] ? <p role="status">Reading YubiKey slots…</p>
+                : errors[2] ? <p role="alert">{errors[2]}</p>
+                : !card.length ? <p>No YubiKey detected. Connect one and refresh.</p>
+                : <div className="piv-inventory-grid">{[...card].sort((a, b) => {
+                    const rank = (s) => s.certificate && s.slot === slot ? 0
+                      : s.certificate ? 1 : s.hasPrivateKey ? 2 : 3;
+                    return rank(a) - rank(b);
+                  }).map((s) => (
+                    <section key={s.slot} className={`piv-inventory-slot${s.certificate || s.hasPrivateKey ? " col-span-full" : ""}`}>
+                      <h3 className="font-semibold">{s.slot.toUpperCase()} · {s.label}</h3>
+                      {s.hasPrivateKey && (
+                        <p className="text-sm text-muted-foreground">
+                          {s.keyAlgorithm || "Algorithm unknown"} · PIN {s.pinPolicy || "Unknown"} · Touch {s.touchPolicy || "Unknown"}
+                        </p>
+                      )}
+                      {s.certificate ? cert(s.certificate, s)
+                        : <p>{s.hasPrivateKey ? "Key present · no certificate" : "Empty slot"}</p>}
+                      {s.hasPrivateKey && (
+                        <Button
+                          variant="outline"
+                          className="mt-2"
+                          aria-label={`Delete private key in slot ${s.slot}`}
+                          onClick={() => run(async () => {
+                            await invoke("delete_yubikey_private_key", { slot: s.slot });
+                            return `Private key deleted from slot ${s.slot}. Any stored certificate remains.`;
+                          }, "Review the card and slot in the native confirmation dialog.")}
+                        >
+                          Delete private key
+                        </Button>
+                      )}
+                    </section>
+                  ))}</div>}
+            </Section>
             <Section
-              title="Installed certificates"
-              detail="Windows · Current user · Personal"
+              title="Windows certificates"
+              detail="Current User → Personal · May include certificates installed by other apps or Windows"
             >
-              {errors[1] ? (
+              {loading[1] ? <p role="status">Reading Windows certificates…</p> : errors[1] ? (
                 <p role="alert">{errors[1]}</p>
               ) : !personal.length ? (
                 <p>No personal certificates.</p>
@@ -618,61 +696,24 @@ function App() {
                 <>
                   <div className="cert-list">
                     <h2 className="cert-label">
-                      {status.deploymentName || "OpenBao"} and self-issued
+                      Related certificates{" "}
                       <span>{primary.length}</span>
                     </h2>
-                    {primary.map(({ c, origin }) => cert(c, null, origin))}
-                    {!primary.length && <p>No matching certificates installed.</p>}
+                    {primary.map(({ c, related }) => cert(c, null, related))}
+                    {!primary.length && <p>No matches to the connected card or profile inventory.</p>}
                   </div>
                   {other.length > 0 && (
                     <details className="other-certs">
                       <summary>
-                        Not managed by this app <span>{other.length}</span>
+                        Other Windows certificates{" "}<span>{other.length}</span>
                       </summary>
-                      {other.map((c) => cert(c))}
+                      {other.map(({ c }) => cert(c))}
                     </details>
                   )}
                 </>
               )}
             </Section>
-            <Section title="On the YubiKey" detail="PIV slots on the connected card">
-              {errors[2] && <p role="alert">{errors[2]}</p>}
-              {!errors[2] && <p role="status">{card.length ? "YubiKey connected." : "Connect a YubiKey and refresh."}</p>}
-              {card.map((s) => (
-                <div key={s.slot}>
-                  <strong>
-                    {s.slot} · {s.label}
-                  </strong>
-                  <p>
-                    {s.hasPrivateKey
-                      ? [
-                          s.keyAlgorithm,
-                          "PIN " + s.pinPolicy,
-                          "Touch " + s.touchPolicy,
-                        ].join(" · ")
-                      : "No private key detected"}
-                  </p>
-                  {s.certificate ? (
-                    cert(s.certificate, s)
-                  ) : (
-                    <p>No certificate</p>
-                  )}
-                  {s.hasPrivateKey && (
-                    <Button
-                      variant="destructive"
-                      aria-label={`Delete private key in slot ${s.slot}`}
-                      onClick={() => run(async () => {
-                        await invoke("delete_yubikey_private_key", { slot: s.slot });
-                        return `Private key deleted from slot ${s.slot}. Any stored certificate remains.`;
-                      }, "Review the card and slot in the native confirmation dialog.")}
-                    >
-                      Delete private key
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </Section>
-          </>
+          </div>
         )}
         {page === "SSH" && (
           <Section
@@ -755,7 +796,7 @@ function App() {
             title="Trusted roots"
             detail="Verify the SHA-256 fingerprint before trusting a root for this Windows account."
           >
-            {errors[0] ||
+            {loading[0] ? "Reading trusted roots…" : errors[0] ||
               (!roots.length
                 ? "No embedded roots."
                 : roots.map((r) => (
@@ -824,80 +865,6 @@ function App() {
                       </div>
                     </article>
                   )))}
-          </Section>
-        )}
-        {page === "Settings" && (
-          <Section
-            title="Server settings"
-            detail={
-              status.serverOverride ? "Per-user settings" : "Embedded defaults"
-            }
-          >
-            <Button
-              variant="outline"
-              disabled={!status.configured}
-              onClick={() =>
-                run(async () => {
-                  const h = await invoke("check_openbao_connection");
-                  return "Connection trusted. " + (h.version || "");
-                })
-              }
-            >
-              Check connection
-            </Button>
-            <form
-              key={JSON.stringify(status.serverSettings)}
-              onSubmit={(e) => {
-                e.preventDefault();
-                const settings = Object.fromEntries(
-                  Array.from(new FormData(e.currentTarget), ([k, v]) => [
-                    k,
-                    String(v).trim() || null,
-                  ]),
-                );
-                run(async () => {
-                  await invoke("save_server_settings", {
-                    settings: { ...settings, schemaVersion: 1 },
-                  });
-                  return "Exit from the tray and restart to apply settings.";
-                });
-              }}
-            >
-              <fieldset disabled={!!session || pending} className="space-y-4">
-                {Object.entries({
-                  address: "OpenBao HTTPS address",
-                  namespace: "Namespace (optional)",
-                  authMount: "Auth mount",
-                  oidcRole: "OIDC role",
-                }).map(([k, title]) => (
-                  <label key={k}>
-                    {title}
-                    <Input
-                      required={k !== "namespace"}
-                      name={k}
-                      defaultValue={status.serverSettings[k] || ""}
-                    />
-                  </label>
-                ))}
-                <div className="flex gap-2">
-                  <Button type="submit">Save settings</Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={!status.serverOverride}
-                    onClick={() => {
-                      if (confirm("Restore embedded server defaults?"))
-                        run(async () => {
-                          await invoke("reset_server_settings");
-                          return "Restart from the tray to apply defaults.";
-                        });
-                    }}
-                  >
-                    Restore defaults
-                  </Button>
-                </div>
-              </fieldset>
-            </form>
           </Section>
         )}
       </fieldset>

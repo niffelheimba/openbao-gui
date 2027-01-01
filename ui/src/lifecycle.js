@@ -15,7 +15,7 @@ export function inventory(status, certificateStatuses) {
 
   function formatCertificateDate(value) {
     const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? value : new Date(parsed).toLocaleString();
+    return Number.isNaN(parsed) ? "Unknown" : new Date(parsed).toLocaleDateString();
   }
 
   function isExpired(certificate) {
@@ -102,27 +102,14 @@ export function inventory(status, certificateStatuses) {
     );
   }
 
-  // Display grouping only. Profile usage matches alone include unrelated
-  // Windows credentials when signed out. Do not infer enrollment rights here.
-  function inventoryOrigin(c) {
+  // Preserve the existing Windows action filter. Names are not provenance.
+  function isWindowsManagementCandidate(c) {
     const issuer = c.issuer?.trim().toLowerCase();
-    if (issuer && issuer === c.subject?.trim().toLowerCase()) return "Self-issued";
+    if (issuer && issuer === c.subject?.trim().toLowerCase()) return false;
     const known = c.thumbprint && [...certificateStatuses.values()].some((list) =>
       list.some((item) => item.thumbprint?.toLowerCase() === c.thumbprint.toLowerCase()),
     );
-    if (known || isKnownOpenBaoIssuer(c) || /\bnorthlake\b/i.test(issuer || "")) {
-      return status.deploymentName || "OpenBao";
-    }
-    return null;
-  }
-
-  function profileEkuWarning(certificate, profile) {
-    const expected = profileExpectedEkus(profile);
-    if (!expected.length) return "";
-    const missing = expected.filter(
-      (oid) => !(certificate.ekuOids ?? []).includes(oid),
-    );
-    return missing.length ? ` Missing expected EKU ${missing.join(", ")}.` : "";
+    return Boolean(known || isKnownOpenBaoIssuer(c) || /\bnorthlake\b/i.test(issuer || ""));
   }
 
   function tlsReadiness(certificate) {
@@ -145,36 +132,6 @@ export function inventory(status, certificateStatuses) {
     };
   }
 
-  function latestProfileCertificate(profileId) {
-    const certificates = certificateStatuses.get(profileId) ?? [];
-    return (
-      [...certificates]
-        .filter((certificate) => !isExpired(certificate))
-        .sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter))[0] ??
-      null
-    );
-  }
-
-  function certificateLifecycle(certificate) {
-    if (isExpired(certificate))
-      return { label: "Expired", className: "expired" };
-    const matches = matchingConfiguredProfiles(certificate);
-    if (!matches.length) {
-      return isKnownOpenBaoIssuer(certificate)
-        ? { label: "OpenBao-issued", className: "warning" }
-        : { label: "Not managed by this app", className: "neutral" };
-    }
-    const isCurrent = matches.some((profile) => {
-      const latest = latestProfileCertificate(profile.id);
-      return (
-        latest?.thumbprint?.toLowerCase() ===
-        certificate.thumbprint?.toLowerCase()
-      );
-    });
-    if (isCurrent) return { label: "Current", className: "good" };
-    return { label: "Replaced / older", className: "warning" };
-  }
-
   function expiringSoon(certificate, days = 14) {
     const parsed = Date.parse(certificate.notAfter);
     return (
@@ -184,25 +141,6 @@ export function inventory(status, certificateStatuses) {
     );
   }
 
-  function configuredProfileLabel(certificate) {
-    const matches = matchingConfiguredProfiles(certificate);
-    if (!matches.length) {
-      return isKnownOpenBaoIssuer(certificate)
-        ? "Issued by a configured OpenBao issuer, but it does not match the current profile identity/EKU rules."
-        : "";
-    }
-    const labels = matches.map((profile) => profile.label).join(", ");
-    const warnings = matches
-      .map((profile) => profileEkuWarning(certificate, profile))
-      .filter(Boolean)
-      .join(" ");
-    const server =
-      status?.serverSettings?.address ?? "the configured OpenBao server";
-    return status?.session
-      ? `Matches configured OpenBao profile${matches.length > 1 ? "s" : ""} on ${server}: ${labels}.${warnings}`
-      : `Matches configured OpenBao profile EKU${matches.length > 1 ? "s" : ""} on ${server}: ${labels}. Sign in to verify identity.`;
-  }
-
   return {
     certificatePurpose,
     formatCertificateDate,
@@ -210,10 +148,8 @@ export function inventory(status, certificateStatuses) {
     matchingConfiguredProfiles,
     pkiMountForCertificate,
     isAppManageableCertificate,
-    inventoryOrigin,
+    isWindowsManagementCandidate,
     tlsReadiness,
-    certificateLifecycle,
     expiringSoon,
-    configuredProfileLabel,
   };
 }

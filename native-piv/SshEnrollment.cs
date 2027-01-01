@@ -42,7 +42,7 @@ internal static class SshEnrollment
                 Dock = DockStyle.Fill,
                 Padding = new Padding(14),
                 Font = SystemFonts.MessageBoxFont,
-                Text = message ?? "Approving your SSH window. Tap the YubiKey if it flashes. If Windows Security opens, use only the smart-card PIN for this request."
+                Text = message ?? "Requesting an SSH certificate. If Windows asks, enter your smart-card PIN first. Touch the YubiKey if it flashes."
             });
         }
     }

@@ -60,6 +60,7 @@ pub struct AppState {
     pub api: OpenBaoClient,
     pub server_settings_path: PathBuf,
     pub server_override: bool,
+    pub server_settings_load_failed: bool,
     pub runtime: Arc<Mutex<RuntimeState>>,
 }
 
@@ -68,6 +69,7 @@ impl AppState {
         config: DeploymentConfig,
         server_settings_path: PathBuf,
         server_override: bool,
+        server_settings_load_failed: bool,
     ) -> crate::error::AppResult<Self> {
         let api = OpenBaoClient::new(&config)?;
         Ok(Self {
@@ -75,6 +77,7 @@ impl AppState {
             api,
             server_settings_path,
             server_override,
+            server_settings_load_failed,
             runtime: Arc::new(Mutex::new(RuntimeState {
                 session: None,
                 login_cancel: None,

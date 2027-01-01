@@ -38,6 +38,7 @@ struct AppStatus {
     profile_identities: Vec<ProfileIdentity>,
     server_settings: ServerSettings,
     server_override: bool,
+    server_settings_load_failed: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -80,7 +81,7 @@ async fn get_app_status(state: tauri::State<'_, AppState>) -> AppResult<AppStatu
         configuration_message: if state.config.configured {
             String::new()
         } else {
-            "This build has no embedded trust roots or certificate profiles. Configure deployment.json before distributing it; the server endpoint itself may be changed below.".into()
+            "This build is missing trust roots or certificate profiles. Ask your administrator for a configured build.".into()
         },
         deployment_name: state.config.deployment_name.clone(),
         session: runtime.session.as_ref().map(PublicSession::from),
@@ -88,6 +89,7 @@ async fn get_app_status(state: tauri::State<'_, AppState>) -> AppResult<AppStatu
         profile_identities,
         server_settings: ServerSettings::from(&state.config.openbao),
         server_override: state.server_override,
+        server_settings_load_failed: state.server_settings_load_failed,
     })
 }
 
@@ -214,7 +216,7 @@ async fn login(
         runtime.login_cancel = Some(cancel.clone());
     }
 
-    let result = run_login(&state, &cancel).await;
+    let result = run_login(&app, &state, &cancel).await;
     let mut runtime = state.runtime.lock().await;
     runtime.login_cancel = None;
     match result {
@@ -229,16 +231,27 @@ async fn login(
     }
 }
 
-async fn run_login(state: &AppState, cancel: &CancellationToken) -> AppResult<state::Session> {
+async fn run_login(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    cancel: &CancellationToken,
+) -> AppResult<state::Session> {
     state
         .api
         .require_minimum_version(&state.config.openbao.minimum_version)
         .await?;
+    if cancel.is_cancelled() {
+        return Err(AppError::Cancelled);
+    }
     let nonce = SecretString::from(uuid::Uuid::new_v4().simple().to_string());
     let redirect_uri = state.config.oidc_callback_url()?.to_string();
     let challenge = state.api.begin_oidc(&redirect_uri, nonce).await?;
+    if cancel.is_cancelled() {
+        return Err(AppError::Cancelled);
+    }
     open::that(&challenge.auth_url)
         .map_err(|_| AppError::Api("the system browser could not be opened".into()))?;
+    let _ = app.emit("login-browser-opened", ());
     poll_until_complete(state, cancel, challenge).await
 }
 
@@ -1109,9 +1122,9 @@ pub fn run() {
                     std::io::Error::other(format!("resolve app config path: {error}"))
                 })?
                 .join("server.json");
-            let (config, server_override) =
+            let (config, server_override, server_settings_load_failed) =
                 match DeploymentConfig::load_with_server_settings(&settings_path) {
-                    Ok(result) => result,
+                    Ok((config, server_override)) => (config, server_override, false),
                     Err(error) => {
                         tracing::warn!(
                             error = %crate::redaction::redact(&error.to_string()),
@@ -1119,10 +1132,10 @@ pub fn run() {
                             "saved server settings could not be loaded; falling back to embedded deployment"
                         );
                         (DeploymentConfig::load_embedded()
-                            .map_err(|error| std::io::Error::other(error.to_string()))?, false)
+                            .map_err(|error| std::io::Error::other(error.to_string()))?, false, true)
                     }
                 };
-            let state = AppState::new(config, settings_path, server_override)
+            let state = AppState::new(config, settings_path, server_override, server_settings_load_failed)
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
             app.manage(state);
 

@@ -28,6 +28,10 @@ const calls = [];
 let attempts = 0;
 let configured = false;
 let inventoryAfterLogin;
+let firstStatus, completeStatus, completeLogin, connectionCheck;
+let loginFailure, cardFailure;
+const events = new Map();
+const settingsWrites = [];
 const enrollmentRequests = [];
 const removals = [];
 let rejectStartupInventory;
@@ -40,6 +44,7 @@ const cert = {
   simpleName: "Pilot",
   serialNumber: "AB",
   issuer: "OpenBao",
+  notBefore: "2025-01-10",
   ekuOids: ["1.3.6.1.5.5.7.3.2"],
   notAfter: "2031-01-10",
   hasPrivateKey: true,
@@ -55,7 +60,7 @@ const replies = {
       { id: "pilot-ssh", label: "Dedicated SSH", pki_mount: "pilot", ssh_piv: {} },
     ],
     profileIdentities: [{ profileId: "test", identity: "Pilot" }],
-    serverSettings: { address: "https://example.invalid" },
+    serverSettings: { address: "https://example.invalid", authMount: "oidc", oidcRole: "pilot" },
   },
   list_embedded_roots: [
     {
@@ -70,7 +75,7 @@ const replies = {
     cert,
     { ...cert, issuer: "CN=Northlake PIV Pilot Client CA", simpleName: "Card leaf", thumbprint: "AA" },
     { ...cert, issuer: "CN=Local", subject: "CN=Local", simpleName: "Local", thumbprint: "BB" },
-    { ...cert, issuer: "CN=Vendor", subject: "CN=Service", simpleName: "Service", thumbprint: "DD", hasPrivateKey: false, ekuOids: [] },
+    { ...cert, issuer: null, subject: "CN=Service", simpleName: "Service", thumbprint: "DD", notAfter: null, hasPrivateKey: false, ekuOids: [] },
     { ...cert, issuer: "CN=Vendor", subject: "CN=Former", simpleName: "Former", thumbprint: "EE", notAfter: "2020-01-01" },
   ],
   list_yubikey_certificates: [
@@ -86,9 +91,17 @@ const replies = {
   ],
   list_certificate_status: [{ profileId: "test", certificates: [cert] }],
 };
+firstStatus = new Promise((resolve) => { completeStatus = resolve; });
 window.__TAURI__ = {
   core: {
     invoke: async (name, body) => {
+      if (name === "get_app_status" && firstStatus) return firstStatus;
+      if (name === "list_yubikey_certificates" && cardFailure) throw cardFailure;
+      if (name === "check_openbao_connection") return connectionCheck;
+      if (name === "save_server_settings") {
+        settingsWrites.push(body.settings);
+        return;
+      }
       if (name === "issue_yubikey_certificate") {
         enrollmentRequests.push(body.request);
         return { thumbprint: "CC" };
@@ -98,6 +111,8 @@ window.__TAURI__ = {
         return;
       }
       if (name === "login") {
+        if (loginFailure) throw loginFailure;
+        await new Promise((resolve) => { completeLogin = resolve; });
         replies.get_app_status.session = { identity: "Pilot", expiresAt: 1900000000 };
         return replies.get_app_status.session;
       }
@@ -135,7 +150,10 @@ window.__TAURI__ = {
       return replies[name];
     },
   },
-  event: { listen: async () => () => {} },
+  event: { listen: async (name, handler) => {
+    events.set(name, handler);
+    return () => events.delete(name);
+  } },
 };
 const pause = () => new Promise((resolve) => setTimeout(resolve, 70));
 await import("../src/assets/desktop.js");
@@ -143,15 +161,26 @@ await pause();
 const progress = document.querySelector("progress");
 assert.ok(progress);
 assert.equal(progress.hasAttribute("value"), false);
-assert.match(document.getElementById(progress.getAttribute("aria-labelledby")).textContent, /Opening certificate stores/);
+assert.match(document.getElementById(progress.getAttribute("aria-labelledby")).textContent, /Loading OpenBao settings/);
 assert.equal(document.querySelector("main button"), null);
+completeStatus(replies.get_app_status);
+firstStatus = null;
+await pause();
+assert.ok(document.querySelector("nav"));
+const navigate = (page) => [...document.querySelectorAll("nav button")]
+  .find((button) => button.textContent.trim() === page).click();
+const button = (label, inside = document) => [...inside.querySelectorAll("button")]
+  .find((item) => item.textContent.trim() === label);
+const refresh = () => document.querySelector('[aria-label="Refresh inventory"]').click();
+navigate("Inventory");
 rejectStartupInventory(Error("Test inventory unavailable"));
 rejectStartupInventory = null;
 await pause();
 assert.equal(document.querySelector("progress"), null);
 assert.match(document.querySelector('[role="alert"]').textContent, /Test inventory unavailable/);
+assert.ok(document.querySelector('[aria-label="Delete private key in slot 9a"]'));
 calls.length = 0;
-document.querySelector("main button").click();
+refresh();
 await pause();
 for (const [title, expected] of [
   ["Inventory", "Pilot"],
@@ -159,7 +188,7 @@ for (const [title, expected] of [
 
   ["SSH", "SHA256:"],
   ["Trust", "Test CA"],
-  ["Settings", "OpenBao HTTPS address"],
+  ["Settings", "OpenBao address"],
 ]) {
   const button = Array.from(document.querySelectorAll("nav button")).find(
     (b) => b.textContent.trim() === title,
@@ -175,19 +204,28 @@ for (const [title, expected] of [
   if (title === "Inventory") {
     assert.ok(document.querySelector('[aria-label="Delete private key in slot 9a"]'));
     assert.ok(document.querySelector('[aria-label="Delete private key in slot 9c"]'));
-    assert.match(document.body.textContent, /YubiKey connected/);
+    assert.deepEqual([...document.querySelectorAll('fieldset [data-slot="card-title"] h2')].slice(-2).map(h => h.textContent),
+      ["On the YubiKey", "Windows certificates"]);
+    assert.match(document.querySelector(".piv-inventory-slot").textContent, /9A.*Authentication.*Pilot/);
+    assert.match(document.body.textContent, /Empty slot/);
+    assert.match(document.body.textContent, /Key present · no certificate/);
     assert.equal(document.querySelector('[aria-label="Delete private key in slot 9d"]'), null);
     const list = document.querySelector(".cert-list");
-    assert.equal(list.querySelectorAll("article").length, 3);
-    assert.match(list.textContent, /Card leaf/);
-    assert.match(list.textContent, /Self-issued/);
-    assert.doesNotMatch(list.textContent, /Not managed by this app/);
-    assert.doesNotMatch(list.querySelectorAll("article")[2].textContent, /Revoke and remove/);
+    assert.equal(list.querySelectorAll("article").length, 1);
+    assert.match(list.textContent, /Also on PIV 9a/);
     const others = document.querySelector(".other-certs");
     assert.equal(others.open, false);
+    assert.match(others.querySelector("summary").textContent, /Other Windows certificates\s*4/);
+    const beforeExpand = calls.slice();
     others.querySelector("summary").click();
     assert.equal(others.open, true);
-    assert.equal(others.querySelectorAll("article").length, 2);
+    assert.equal(others.querySelectorAll("article").length, 4);
+    const unknown = [...others.querySelectorAll("article")].find((row) => row.textContent.includes("Service"));
+    assert.match(unknown.textContent, /IssuerUnknown/);
+    assert.match(unknown.textContent, /ExpiresUnknown/);
+    assert.match(unknown.textContent, /Current User → Personal/);
+    assert.match(unknown.textContent, /SourceUnknown/);
+    assert.deepEqual(calls, beforeExpand);
     assert.match(others.textContent, /Remove expired copy/);
     others.querySelector("summary").click();
   }
@@ -255,6 +293,7 @@ for (const [title, expected] of [
     const destinations = document.querySelector('[role=group][aria-label="Private key location"]');
     assert.ok(destinations);
     assert.equal(destinations.querySelector('[aria-pressed=true]').textContent.trim(), "Windows");
+    assert.match(document.body.textContent, /Microsoft Software Key Storage Provider/);
     assert.match(document.body.textContent, /Windows personal store/);
     assert.doesNotMatch(document.body.textContent, /New key settings/);
     [...destinations.querySelectorAll("button")].find(b=>b.textContent.includes("YubiKey")).click();
@@ -288,7 +327,7 @@ for (const [title, expected] of [
 }
 assert.deepEqual(calls.sort(), [...Object.keys(replies), "ssh_unlocked"].sort());
 replies.get_app_status.session = null;
-document.querySelector('[aria-label="Refresh inventory"]').click();
+refresh();
 await pause();
 [...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === "SSH").click();
 await pause();
@@ -298,6 +337,12 @@ assert.ok([...document.querySelectorAll("button")].find((b) => b.textContent.tri
 let finishInventory;
 inventoryAfterLogin = new Promise((resolve) => { finishInventory = resolve; });
 [...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Sign in").click();
+await pause();
+assert.match(document.body.textContent, /Connecting to OpenBao/);
+events.get("login-browser-opened")();
+await pause();
+assert.match(document.body.textContent, /Waiting for sign-in in your browser/);
+completeLogin();
 await pause();
 assert.ok([...document.querySelectorAll("header button")].some((b) => b.textContent.trim() === "Sign out"));
 assert.equal([...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Enroll dedicated SSH key").disabled, false);
@@ -318,7 +363,8 @@ enroll.click();
 await pause();
 assert.deepEqual(enrollmentRequests.map(({ slot, pinPolicy, touchPolicy }) =>
   [slot, pinPolicy, touchPolicy]), [["9d", "once", "never"], ["9d", "once", "cached"]]);
-replies.list_yubikey_certificates[2] = { slot: "9d", hasPrivateKey: true, certificate: cert };
+const dedicatedCert = { ...cert, thumbprint: "9D", serialNumber: "9D", simpleName: "Dedicated slot 9d" };
+replies.list_yubikey_certificates[2] = { slot: "9d", hasPrivateKey: true, certificate: dedicatedCert };
 inventoryAfterLogin = null;
 document.querySelector('[aria-label="Refresh inventory"]').click();
 await pause();
@@ -329,9 +375,70 @@ await pause();
   button.textContent.trim() === "Remove certificate from 9d only").click();
 await pause();
 assert.deepEqual(removals, [{
-  slot: "9d", serialNumber: cert.serialNumber, thumbprint: cert.thumbprint,
+  slot: "9d", serialNumber: dedicatedCert.serialNumber, thumbprint: dedicatedCert.thumbprint,
   pkiMount: null, revoke: false,
 }]);
+replies.get_app_status.session = null;
+cardFailure = Error("No YubiKey detected");
+refresh();
+await pause();
+assert.match(document.body.textContent, /No YubiKey detected/);
+assert.equal(document.querySelector(".piv-inventory-slot"), null);
+assert.ok(document.querySelector(".other-certs"));
+
+navigate("mTLS");
+loginFailure = Error("Connection refused");
+button("Sign in").click();
+await pause();
+assert.ok(button("Retry sign-in"));
+const panel = document.querySelector(".server-panel");
+assert.equal(panel.hidden, false);
+button("Server settings", document.querySelector('[role="alert"]')).click();
+await pause();
+const address = panel.querySelector('input[name="address"]');
+const setInput = (input, value) => {
+  Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(input, value);
+  input.dispatchEvent(new win.Event("input", { bubbles: true }));
+};
+setInput(address, "http://example.invalid/path");
+await pause();
+assert.equal(address.getAttribute("aria-invalid"), "true");
+assert.ok(button("Save settings", panel).disabled);
+assert.match(panel.textContent, /Unsaved edits/);
+address.closest("form").dispatchEvent(new win.Event("submit", { cancelable: true, bubbles: true }));
+assert.deepEqual(settingsWrites, []);
+let deny;
+connectionCheck = new Promise((_, reject) => { deny = reject; });
+button("Check active connection", panel).click();
+await pause();
+assert.ok(button("Checking connection…", panel).disabled);
+deny(Error("Trust check failed"));
+await pause();
+assert.match(panel.textContent, /Trust check failed/);
+assert.equal(address.value, "http://example.invalid/path");
+assert.deepEqual(settingsWrites, []);
+connectionCheck = Promise.resolve({ version: "2.4.0" });
+button("Check active connection", panel).click();
+await pause();
+assert.match(panel.textContent, /Active server reachable/);
+setInput(address, "https://new.example.invalid");
+await pause();
+navigate("Inventory");
+navigate("Settings");
+assert.equal(address.value, "https://new.example.invalid");
+button("Save settings", panel).click();
+await pause();
+assert.deepEqual(settingsWrites, [{
+  address: "https://new.example.invalid", namespace: null, authMount: "oidc", oidcRole: "pilot", schemaVersion: 1,
+}]);
+assert.match(panel.textContent, /Saved · restart required/);
+assert.match(panel.textContent, /Active server: https:\/\/example.invalid/);
+replies.get_app_status.configured = false;
+refresh();
+navigate("mTLS");
+await pause();
+assert.equal(panel.hidden, false);
+assert.ok(button("Sign in").disabled);
 console.log("Five desktop views rendered against synthetic Tauri data");
 dom.window.close();
 process.exit(0);

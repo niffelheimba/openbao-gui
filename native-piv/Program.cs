@@ -13,6 +13,7 @@ internal static class Program
     private static int failure;
     private static bool opened;
     private static bool connected;
+    private static string promptOperation = "YubiKey PIV";
 
     static int DeviceFailure(Exception ex, int fallback = 3)
     {
@@ -70,6 +71,13 @@ internal static class Program
             session.KeyCollector = Collect;
             byte slot = Convert.ToByte(args[1], 16);
             if (slot is not (0x9a or 0x9c or 0x9d or 0x9e)) return 1;
+            promptOperation = args[0] switch {
+                "csr" => $"Create certificate request · Slot {slot:X2}",
+                "import" => $"Save certificate · Slot {slot:X2}",
+                "delete" => $"Remove certificate · Slot {slot:X2}",
+                "delete-key" => $"Delete private key · Slot {slot:X2}",
+                _ => "YubiKey PIV"
+            };
             switch (args[0])
             {
                 case "ssh":
@@ -137,6 +145,7 @@ internal static class Program
                     if (present && args[2] != "reuse") return 6;
                     if (!present && args[2] != "create") return 6;
                     IPublicKey key;
+                    bool writeVerifiedPin = false;
                     if (present)
                     {
                         if (MessageBox.Show($"Sign a request for {args[6]} with the existing key in slot {args[1]}?", "OpenBao · Reuse PIV key", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
@@ -147,7 +156,7 @@ internal static class Program
                         // Confirm intent before any credential prompt, so a
                         // declined generation never consumes a card attempt.
                         if (MessageBox.Show($"Generate a new {args[3]} key for {args[6]} in slot {args[1]}? PIN: {args[4]}. Touch: {args[5]}.", "OpenBao · Generate PIV key", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 2;
-                        AuthorizeWrite(session);
+                        writeVerifiedPin = AuthorizeWrite(session);
                         if ((ushort)session.Connection.SendCommand(new GetMetadataCommand(slot)).StatusWord != 0x6a88) return 6;
                         try {
                         key = session.GenerateKeyPair(slot, args[3] switch
@@ -164,10 +173,13 @@ internal static class Program
                     failure = 0;
                     var policies = session.GetMetadata(slot);
                     bool requiresTouch = policies.TouchPolicy is PivTouchPolicy.Cached or PivTouchPolicy.Always;
-                    if (requiresTouch && (policies.PinPolicy is PivPinPolicy.Once or PivPinPolicy.Always))
+                    promptOperation = $"Sign certificate request · Slot {slot:X2}";
+                    if (requiresTouch && (policies.PinPolicy == PivPinPolicy.Always ||
+                        (policies.PinPolicy == PivPinPolicy.Once && !writeVerifiedPin)))
                         session.VerifyPin();
                     using var csrTouch = requiresTouch
-                        ? new SshEnrollment.TouchNotice($"Touch the YubiKey when it flashes to sign the certificate request for slot {slot:X2}.")
+                        ? new SshEnrollment.TouchNotice($"Touch the YubiKey when it flashes to sign for slot {slot:X2}.")
+                            { Text = "OpenBao · Certificate request" }
                         : null;
                     csrTouch?.Show();
                     csrTouch?.Update();
@@ -280,7 +292,7 @@ internal static class Program
             ? 0 : 21;
     }
 
-    static void AuthorizeWrite(PivSession session)
+    static bool AuthorizeWrite(PivSession session)
     {
         var mode = session.GetPinOnlyMode();
         if (mode.HasFlag(PivPinOnlyMode.PinProtected))
@@ -289,7 +301,7 @@ internal static class Program
             using var data = session.ReadObject<Yubico.YubiKey.Piv.Objects.PinProtectedData>();
             if (data.ManagementKey is not { } secret || !session.TryAuthenticateManagementKey(secret, true))
                 throw new InvalidOperationException();
-            return;
+            return true;
         }
         if (mode != PivPinOnlyMode.None) throw new NotSupportedException();
         // An untouched card still carries the factory-default management key.
@@ -302,6 +314,7 @@ internal static class Program
         {
             session.AuthenticateManagementKey(true);
         }
+        return false;
     }
 
     static bool Collect(KeyEntryData data)
@@ -321,12 +334,41 @@ internal static class Program
 
     static bool Prompt(bool admin, Action<byte[]> submit)
     {
-        using var dialog = new Form { Text = "OpenBao · YubiKey PIV", StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(420, 155), TopMost = true, AutoScaleMode = AutoScaleMode.Dpi };
-        var label = new Label { Text = admin ? "Management key (hex). Cancel if unsure." : "Enter your PIV PIN. Cancel to stop.", AutoSize = true, Left = 16, Top = 16 };
-        var input = new TextBox { Left = 16, Top = 49, Width = 380, UseSystemPasswordChar = true, MaxLength = admin ? 64 : 8, ShortcutsEnabled = false };
-        var ok = new Button { Text = "Continue", DialogResult = DialogResult.OK, Left = 290, Top = 97, Width = 106, Height = 32 };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 175, Top = 97, Width = 100, Height = 32 };
-        dialog.Controls.AddRange([label, input, ok, cancel]);
+        bool highContrast = SystemInformation.HighContrast;
+        bool dark = !highContrast && Microsoft.Win32.Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme", 1) is 0;
+        var background = highContrast ? SystemColors.Window
+            : dark ? Color.FromArgb(23, 23, 23) : Color.White;
+        var foreground = highContrast ? SystemColors.WindowText
+            : dark ? Color.FromArgb(250, 250, 250) : Color.FromArgb(23, 23, 23);
+        var accent = highContrast ? SystemColors.Highlight : foreground;
+        var accentText = highContrast ? SystemColors.HighlightText : background;
+        var border = dark ? Color.FromArgb(85, 85, 85) : SystemColors.ControlDark;
+        using var headingFont = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold);
+        using var dialog = new Form {
+            Text = "OpenBao · YubiKey PIV", StartPosition = FormStartPosition.CenterScreen,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+            ClientSize = new Size(408, 170), TopMost = true, AutoScaleMode = AutoScaleMode.Dpi,
+            BackColor = background, ForeColor = foreground, Font = SystemFonts.MessageBoxFont
+        };
+        var heading = new Label { Text = promptOperation, Font = headingFont, AutoSize = true, Left = 20, Top = 19 };
+        var label = new Label { Text = admin ? "Management key (hex)" : "YubiKey PIV PIN", AutoSize = true, Left = 20, Top = 54 };
+        var input = new TextBox {
+            AccessibleName = label.Text, Left = 20, Top = 78, Width = 368,
+            UseSystemPasswordChar = true, MaxLength = admin ? 64 : 8, ShortcutsEnabled = false,
+            BackColor = background, ForeColor = foreground
+        };
+        var ok = new Button {
+            Text = "Continue", DialogResult = DialogResult.OK, Left = 296, Top = 120,
+            Width = 92, Height = 32, FlatStyle = FlatStyle.Flat, BackColor = accent, ForeColor = accentText
+        };
+        var cancel = new Button {
+            Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 196, Top = 120,
+            Width = 92, Height = 32, FlatStyle = FlatStyle.Flat, BackColor = background, ForeColor = foreground
+        };
+        cancel.FlatAppearance.BorderColor = border;
+        dialog.Controls.AddRange([heading, label, input, cancel, ok]);
         dialog.AcceptButton = ok;
         dialog.CancelButton = cancel;
         dialog.ActiveControl = input;
